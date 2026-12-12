@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.0 — Unreleased
+
+- Combined today’s progress, remaining queue, session metrics, and finish estimate. The Year and Month calendars now adapt to narrow windows and enlarged text.
+- Added a dedicated verse panel, clearer date actions, a quick way to add events, and distinct daily and active-day averages.
+- Reworked the native settings window with section resets, live theme and verse previews, searchable lists, and undo for staged edits.
+- Reduced review-history queries by aggregating indexed scheduler days once for the calendar and statistics. Calendar interactions reuse rendered content and event lookups.
+- Fixed panel placement, date focus across calendar boundaries, manual verse selection after library edits, and unnecessary work while adjusting appearance.
+
 ## 1.9.2 — 2026-10-12
 
 - Refined the fixed dashboard layout, typography, calendar controls, and shared footer.

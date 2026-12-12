@@ -93,7 +93,7 @@ assert.deepStrictEqual(model.getContextEvent([], "2026-08-17", "2026-08-17"), {
   kind: "empty_today",
   upcoming: null
 });
-assert.strictEqual(model.formatSelectedDate("2026-08-22", "en-US"), "Sat, Aug 22, 2026");
+assert.strictEqual(model.formatSelectedDate("2026-08-22", "en-US"), "Saturday, Aug 22");
 assert.strictEqual(model.formatEventDate("2026-08-28", "2026-08-22", "en-US"), "Fri, Aug 28");
 assert.strictEqual(model.formatCompactEventDate("2026-08-28", "2026-08-22", "en-US"), "Aug 28");
 assert.strictEqual(model.eventCountdown("2026-08-28", "2026-08-22", "en-US"), "in 6 days");
@@ -174,10 +174,6 @@ assert.deepStrictEqual(unsupportedTooltip.rows, []);
 assert.strictEqual(model.pluralLabel(1, "en-US", "Card", "Cards"), "Card");
 assert.strictEqual(model.pluralLabel(0, "en-US", "Card", "Cards"), "Cards");
 assert.strictEqual(model.formatNumber(322120, "en-US"), "322,120");
-assert.strictEqual(model.formatDurationCompact(42), "42s");
-assert.strictEqual(model.formatDurationCompact(4920), "1h 22m");
-assert.strictEqual(model.formatDurationCompact(313020), "86h 57m");
-
 // Tooltip placement flips and clamps inside the visible calendar-card bounds.
 assert.deepStrictEqual(
   model.tooltipPlacement(
@@ -226,71 +222,12 @@ assert.strictEqual(model.intensityLevel(0, thresholds), 0);
 assert.strictEqual(model.intensityLevel(13, thresholds), 3);
 assert.strictEqual(model.intensityLevel(1000, thresholds), 5);
 
-// Source guards cover the shared interaction/performance architecture.
+// Delegated listeners keep year redraws from installing hundreds of handlers.
 const js = fs.readFileSync(path.join(__dirname, "../web/dashboard.js"), "utf8");
-const css = fs.readFileSync(path.join(__dirname, "../web/dashboard.css"), "utf8");
-for (const forbidden of ["Outside due forecast", "Outside study history", "Select a date for details", "Expand preview"]) {
-  assert(!js.includes(forbidden));
+for (const type of ["pointerover", "focusin", "keydown"]) {
+  assert(js.includes('calendar.addEventListener("' + type + '"'));
 }
-assert(js.includes('calendar.addEventListener("pointerover"'));
-assert(js.includes('calendar.addEventListener("focusin"'));
-assert(js.includes('calendar.addEventListener("keydown"'));
 assert(!js.includes("cell.addEventListener"));
-assert(js.includes("state.selected = isoDate(state.anchor)"));
-assert(js.includes("modelCache: new Map()"));
-assert(js.includes("state.mostMissed[day.date] = null"));
-assert(css.includes("pointer-events: none"));
-assert(css.includes("min-width: min(190px"));
-assert(css.includes("max-width: min(220px"));
-assert(css.includes("width: 1200px"));
-assert(css.includes("max-width: 1200px"));
-assert(css.includes("margin: 30px max(16px, calc((100% - 1200px) / 2)) 0"));
-assert(css.includes("--dashboard-column-gap: 16px"));
-assert(css.includes("--rail-gap: 12px"));
-assert(css.includes("--metric-column-gap: 6px"));
-assert(css.includes("minmax(0, 1fr) 436px"));
-assert(css.includes("var(--hdo-year-label-width) repeat(var(--hdo-year-weeks, 53), var(--hdo-year-cell-size))"));
-assert(css.includes("--hdo-year-cell-size: clamp(var(--hdo-year-cell-min),"));
-assert(!css.includes("--hdo-year-cell-size: 7px"));
-assert(!css.includes("min-width: 500px"));
-assert(css.includes("overflow-x: auto"));
-assert(js.includes('monthLabel.style.setProperty("--hdo-month-start-week"'));
-assert(js.includes('primaryAction.textContent = "Reviewed cards"'));
-assert(js.includes('primaryAction.textContent = "Due cards"'));
-assert(js.includes('relationship: "Events on this date"'));
-assert(js.includes("setButtonHidden(primaryAction, !capabilities.primaryEnabled)"));
-assert(!js.includes("getDueOverlayHeight"));
-assert(!js.includes("hdo-due-hatch"));
-assert(css.includes('.hdo-calendar-day.is-future[data-due-level="1"]'));
-assert(css.includes("background: var(--heat-due-mark-3)"));
-assert(css.includes("block-size: 3px"));
-assert(css.includes("background: var(--calendar-empty-bg)"));
-assert(css.includes("box-shadow: inset 0 0 0 2px var(--calendar-selected-ring)"));
-assert(js.includes('weekdayLabel.className = "hdo-year-weekday-label"'));
-assert(js.includes("setYearScrollPosition"));
-assert(js.includes("new Date(calendarToday.getFullYear(), calendarToday.getMonth(), 15)"));
-assert(js.includes("state.yearScrollLeft = yearScrollFrame.scrollLeft"));
-assert(js.includes("state.yearCenterRequested = true"));
-assert(js.includes('send("calendar_year_scroll", { left: state.yearScrollLeft })'));
-assert(!js.includes("keepSelectedYearCellVisible"));
-assert(js.includes("document.scrollingElement"));
-assert(js.includes("visibleBottomActionContainer"));
-assert(js.includes("new global.ResizeObserver(update)"));
-assert(js.includes("var footerHeight = candidate ? measured : 60"));
-assert(js.includes("hdoFooterClearanceSource"));
-assert(js.includes('eventEmpty.textContent = eventContext.kind === "empty_today"'));
-assert(js.includes('items.slice(0, 2)'));
-assert(js.includes("root.querySelector(\".hdo-refresh-warning\")"));
-assert(js.includes("root.dataset.hdoLastUpdatedAt"));
-assert(js.includes("global.ResizeObserver"));
-assert(js.includes('state === "no_cards_scheduled"'));
-assert(js.includes("presentation && presentation.progress"));
-assert(js.includes("presentation && presentation.last_seven_days"));
-assert(js.includes('"progress.initial_cards_due"'));
-assert(js.includes('"last_seven_days.average_cards_per_day"'));
-assert(js.includes('"last_seven_days.time_spent"'));
-assert(!js.includes('setMetric(root, "last_seven_days.again_rate"'));
-assert(js.includes('root.querySelector("[data-hdo-progress-label]")'));
-assert(js.includes("tooltipPlacement(targetRect, rect, bounds, margin, offset)"));
+assert(!js.includes('calendar.addEventListener("pointermove"'));
 
 console.log("calendar model tests passed");

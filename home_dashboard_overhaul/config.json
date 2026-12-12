@@ -56,8 +56,8 @@
   "bible": {
     "quotes": [],
     "font_color": "#1E90FF",
-    "font_family": "Georgia, serif",
-    "font_size": "28px",
+    "font_family": "Source Serif 4, Georgia, serif",
+    "font_size": "18px",
     "theme_aware_color": true,
     "rotation_mode": "daily"
   },

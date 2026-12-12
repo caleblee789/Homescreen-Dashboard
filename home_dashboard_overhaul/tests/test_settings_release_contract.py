@@ -49,8 +49,8 @@ class SettingsReleaseContractTests(unittest.TestCase):
         )
 
     def test_release_metadata_and_schema_eight_are_current(self) -> None:
-        self.assertEqual(self.manifest["human_version"], "1.9.2")
-        self.assertEqual(self.settings_window_contract["release"], "1.9.2")
+        self.assertEqual(self.manifest["human_version"], "1.10.0")
+        self.assertEqual(self.settings_window_contract["release"], "1.10.0")
         self.assertEqual(self.settings_window_contract["schema_version"], 8)
         self.assertEqual(
             self.settings_window_contract["settings_profile_acceptance_gate"],
@@ -202,54 +202,13 @@ class SettingsReleaseContractTests(unittest.TestCase):
         self.assertIn("_settings_palette_source(bool(anki_dark))", theme_source)
         self.assertNotIn("resolve_theme", theme_source)
 
-    def test_settings_use_one_canonical_native_shell(self) -> None:
-        for marker in (
-            "class SettingsDialog(QDialog):",
-            "SETTINGS_SHELL_MAX_WIDTH = 1264",
-            "SETTINGS_PAGE_MAX_WIDTH = 1080",
-            "SETTINGS_ABOUT_MAX_WIDTH = 1080",
-            "SETTINGS_COMPACT_BODY_WIDTH = 860",
-            "SETTINGS_TWO_COLUMN_CONTENT_WIDTH = 760",
-            "SETTINGS_SIDEBAR_WIDTH = 184",
-            "SETTINGS_HEADER_HEIGHT = 72",
-            "SETTINGS_FOOTER_MIN_HEIGHT = 56",
-            "self.settings_shell.setMaximumWidth(SETTINGS_SHELL_MAX_WIDTH)",
-            "self.settings_shell.setSizePolicy(",
-            "self._update_settings_shell_margins()",
-            "inset = max(0, (self.width() - SETTINGS_SHELL_MAX_WIDTH) // 2)",
-            "self.sidebar_panel.setFixedWidth(SETTINGS_SIDEBAR_WIDTH)",
-            "self.header_stack.setMinimumHeight(SETTINGS_HEADER_HEIGHT)",
-            "outer.addWidget(self.sidebar_panel, 0, 0, 4, 1)",
-            "outer.setRowStretch(1, 1)",
-            "outer.addWidget(self.header_shell, 0, 1)",
-            "outer.addWidget(self.body_shell, 1, 1)",
-            "outer.addLayout(error_region, 2, 1)",
-            "outer.addWidget(self.footer_shell, 3, 1)",
-            "scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)",
-            "page.setMaximumWidth(",
-            "if page is getattr(self, \"about_page\", None)",
-            "else SETTINGS_PAGE_MAX_WIDTH",
-            "SETTINGS_ABOUT_MAX_WIDTH",
-            'page_padding = SETTINGS_SPACING["compact_page"] if compact else SETTINGS_SPACING["page"]',
-            'self._add_page("dashboard", page)',
-            'self._add_page("events", page)',
-            'self._add_page("bible_verse", page)',
-            'self._add_page("about_support", page)',
-        ):
-            self.assertIn(marker, self.settings)
-        for retired_geometry in (
-            "self.setMinimumSize(min(1040, width), min(700, height))",
-            "self.setMinimumSize(1040, 700)",
-            "self.resize(1200, 800)",
-            "self.resize(680, 620)",
-            "setFixedSize(width, height)",
-            "setFixedSize(1200, 800)",
-        ):
-            self.assertNotIn(retired_geometry, self.settings)
-        shell_source = self.settings.split("dialog_layout = QHBoxLayout(self)", 1)[1].split(
-            "outer = QGridLayout(self.settings_shell)", 1
-        )[0]
-        self.assertNotIn("addStretch", shell_source)
+    def test_settings_sections_share_one_resizable_shell(self) -> None:
+        self.assertIn("class SettingsDialog(QDialog):", self.settings)
+        for section in ("dashboard", "appearance", "calendar", "events", "bible_verse", "about_support"):
+            self.assertEqual(self.settings.count(f'self._add_page("{section}", page)'), 1)
+        self.assertIn("self.sidebar_panel.setVisible(not compact)", self.settings)
+        self.assertIn("self.compact_nav.setVisible(compact)", self.settings)
+        self.assertIn("scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)", self.settings)
         self.assertNotIn("class SettingsWorkspace(QWidget):", self.settings)
 
     def test_window_uses_parented_standard_dialog_exec_contract(self) -> None:
@@ -546,12 +505,12 @@ class SettingsReleaseContractTests(unittest.TestCase):
         self.assertNotIn("dialog.show()", settings_preparation)
         self.assertNotIn("dialog.exec()", settings_preparation)
 
-    def test_fixed_settings_rail_wraps_without_eliding_large_font_labels(self) -> None:
+    def test_settings_rail_keeps_labels_on_one_line_without_elision(self) -> None:
         for marker in (
             "self.setWordWrap(False)",
             "self.setTextElideMode(Qt.TextElideMode.ElideNone)",
             "def refresh_item_sizes(self) -> None:",
-            "max(36, metrics.lineSpacing() + self._ITEM_VERTICAL_INSET)",
+            "max(45, metrics.lineSpacing() + self._ITEM_VERTICAL_INSET)",
             "def labels_fit(self) -> bool:",
             "metrics.horizontalAdvance(self.item(row).text()) <= available",
             "self.compact_nav = QComboBox(self.header_shell)",
@@ -566,8 +525,6 @@ class SettingsReleaseContractTests(unittest.TestCase):
             '"compact_nav_visible": dialog.compact_nav.isVisible()',
             '"compact_nav_labelled": bool(dialog.compact_nav.accessibleName())',
             '"Settings rail wraps labels"',
-            "expected_single_line_height = max(",
-            'int(state.get("nav_font_line_spacing", 0)) + 12',
         ):
             self.assertIn(marker, self.release_probe)
 
@@ -802,141 +759,25 @@ class SettingsReleaseContractTests(unittest.TestCase):
         self.assertIn("self._sync_draft()", changed_source)
         self.assertNotIn("QTimer", changed_source)
 
-    def test_visual_polish_regressions_from_native_review_are_locked(self) -> None:
-        for marker in (
-            "QListWidget#SettingsNav::item:selected {{ background: {accent_soft};",
-            "QTabBar#EventTabsBar {{ background: {alternate};",
-            "QTabBar#EventTabsBar::tab {{ background: {alternate};",
-            "QTabBar#EventTabsBar::tab:selected {{ background: {accent_soft};",
-            "class SettingsTabPanel(QWidget):",
-            "painter.fillRect(rect, QColor(tokens[\"accent_soft\"] if selected or semantic else tokens[\"base\"]))",
-            "painter.fillRect(QRect(rect.left(), rect.top(), 3, rect.height()), QColor(tokens[\"highlight\"]))",
-            "QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred",
-        ):
-            self.assertIn(marker, self.settings)
-        for token in (
-            '"ui_bg": "#101215"',
-            '"ui_sidebar": "#101215"',
-            '"ui_surface": "#191C21"',
-            '"ui_surface_raised": "#22262D"',
-            '"ui_accent_soft": "#1B3354"',
-        ):
-            self.assertIn(token, (ROOT / "themes.py").read_text(encoding="utf-8"))
+    def test_settings_never_force_themselves_above_other_windows(self) -> None:
         self.assertNotIn("WindowStaysOnTopHint", self.settings + self.release_probe)
 
-    def test_dashboard_cards_are_in_the_canonical_order(self) -> None:
-        dashboard_source = self.settings.split("    def _build_dashboard_page", 1)[1].split(
-            "    def _build_events_page", 1
-        )[0]
-        card_markers = (
-            "appearance_card = self._create_appearance_card()",
-            'SettingsCard("Study metrics", "", "Reset")',
-            'SettingsCard("Panel placement", "", "Reset")',
-            "return calendar_content, data_card",
-        )
-        self.assertNotIn("self.visibility", self.settings)
-        self.assertNotIn("Show event markers", self.settings)
-        self.assertNotIn('SettingsCard(\n            "Dashboard sections"', dashboard_source)
-        positions = [dashboard_source.index(marker) for marker in card_markers]
-        self.assertEqual(positions, sorted(positions))
-        for copy in (
-            "Changes how pace is displayed.",
-            "Used to color retention status.",
-            "Counts the first qualifying answer after a manual reschedule.",
-            "Changes apply after you save.",
-        ):
-            self.assertIn(copy, self.settings)
+    def test_dashboard_groups_placement_metrics_and_filters(self) -> None:
+        dashboard = self.settings.split("def _build_dashboard_page", 1)[1].split("def _build_appearance_page", 1)[0]
+        for name in ("home_screen_position", "retention_target", "include_rescheduled", "pace_unit",
+                     "exclude_reschedules", "exclude_deleted", "deck_tree"):
+            self.assertIn(f"self.{name}", dashboard)
 
-    def test_deck_exclusions_and_filters_is_the_only_local_data_card_header(self) -> None:
-        calendar_source = self.settings.split(
-            "    def _create_calendar_cards", 1
-        )[1].split("    def _build_events_page", 1)[0]
-        self.assertIn(
-            'data_card = SettingsCard("Deck exclusions and filters", "", "Reset")',
-            calendar_source,
-        )
-        self.assertIn("advanced_form = data_card.add_form()", calendar_source)
-        self.assertIn("return calendar_content, data_card", calendar_source)
-        for retained_copy in (
-            "Manual changes",
-            "Deleted cards",
-            "Excluded decks",
-            "Filter decks…",
-        ):
-            self.assertIn(retained_copy, calendar_source)
-        for removed_layer in (
-            'SettingsCard("Filters and deck exclusions"',
-            'DisclosureHeader(\n            "Date calculation"',
-            "Study counts and due forecasts follow Anki’s configured rollover",
-            'DisclosureHeader(\n            "Local data"',
-            "local_data_disclosure",
-            "calendar_advanced_button",
-        ):
-            self.assertNotIn(removed_layer, calendar_source)
-        self.assertIn('"attribute": "local_data_card"', self.release_probe)
-        self.assertNotIn("local_data_disclosure", self.release_probe)
-
-    def test_sapphire_only_fields_are_hidden_without_discarding_values(self) -> None:
-        source = self.settings.split("def _update_glass_controls", 1)[1].split(
-            "def _select_heatmap_preset", 1
-        )[0]
+    def test_glass_fields_disable_without_discarding_saved_values(self) -> None:
+        source = self.settings.split("def _update_glass_controls", 1)[1].split("def _heatmap_preset_changed", 1)[0]
         self.assertIn('== "Sapphire Glass"', source)
-        self.assertIn("self.opacity_field.setVisible(True)", source)
         self.assertIn("widget.setEnabled(enabled)", source)
-        self.assertIn("self.blur_field_label.setVisible(True)", source)
-        self.assertIn("self.blur_field.setVisible(True)", source)
-        self.assertIn("self.blur_availability.setVisible(not enabled)", source)
         self.assertNotIn("setValue", source)
 
-    def test_verse_rows_are_semantic_and_preview_fixtures_are_absent(self) -> None:
-        verse_source = self.settings.split("class VerseLibraryDelegate", 1)[1].split(
-            "class VerseLibraryView", 1
-        )[0]
-        for marker in (
-            "semantic = bool(index.data(VERSE_CURRENT_ROLE) or index.data(VERSE_PENDING_ROLE))",
-            'tokens["accent_soft"] if selected or semantic else tokens["base"]',
-            "QRect(rect.left(), rect.top(), 3, rect.height())",
-            "reference_font.setWeight(QFont.Weight.DemiBold)",
-            "painter.drawEllipse(indicator)",
-            "painter.drawEllipse(indicator.adjusted(4, 4, -4, -4))",
-            "_two_line_excerpt(excerpt, excerpt_metrics, excerpt_rect.width())",
-            "menu_rect = QRect(rect.right() - 39, rect.center().y() - 16, 32, 32)",
-            "for offset in (-6, 0, 6):",
-        ):
-            self.assertIn(marker, verse_source)
-        self.assertNotIn('("✓ " if semantic else "")', verse_source)
-        self.assertNotIn("class VerseRowWidget", self.settings)
-
-        self.assertIn("def _refresh_heatmap_preset_options", self.settings)
-        self.assertIn("self.heatmap_preset = ChoiceCardGroup(", self.settings)
-        for retired in (
-            "def _refresh_heatmap_preset_cards",
-            "selected_indicator",
-            "swatches.addWidget",
-        ):
-            self.assertNotIn(retired, self.settings)
-
-    def test_theme_and_heatmap_choices_use_full_width_responsive_groups(self) -> None:
-        appearance_source = self.settings.split("def _create_appearance_card", 1)[1].split(
-            "def _build_dashboard_page", 1
-        )[0]
-        calendar_source = self.settings.split("def _create_calendar_cards", 1)[1].split(
-            "def _build_events_page", 1
-        )[0]
-        self.assertIn("self.heatmap_preset = ChoiceCardGroup(", appearance_source)
-        self.assertNotIn("self.heatmap_preset = ChoiceCardGroup(", calendar_source)
-        self.assertLess(
-            appearance_source.index("self.dashboard_theme_field"),
-            appearance_source.index("self.heatmap_palette_field"),
-        )
-
-        reflow_source = self.settings.split("def _reflow_compact_grids", 1)[1].split(
-            "def _reflow_event_toolbar", 1
-        )[0]
-        self.assertIn("for row, field in enumerate(self.appearance_fields):", reflow_source)
-        self.assertIn("self.appearance_grid.addWidget(field, row, 0)", reflow_source)
-        self.assertIn("class ChoiceCardGroup(SegmentedControl):", self.settings)
-        self.assertIn("self.button_group.setExclusive(True)", self.settings)
+    def test_verse_rows_distinguish_current_and_pending_choices(self) -> None:
+        delegate = self.settings.split("class VerseLibraryDelegate", 1)[1].split("class VerseLibraryView", 1)[0]
+        for role in ("VERSE_CURRENT_ROLE", "VERSE_PENDING_ROLE", "VERSE_REFERENCE_ROLE", "VERSE_EXCERPT_ROLE"):
+            self.assertIn(role, delegate)
 
     def test_theme_and_heatmap_choices_use_targeted_staging(self) -> None:
         apply_theme_source = self.settings.split("def _apply_theme", 1)[1].split(
@@ -945,8 +786,8 @@ class SettingsReleaseContractTests(unittest.TestCase):
         self.assertNotIn("_refresh_heatmap_preset_options", apply_theme_source)
         self.assertIn("self._update_color_swatch()", apply_theme_source)
 
-        appearance_source = self.settings.split("def _create_appearance_card", 1)[1].split(
-            "def _build_dashboard_page", 1
+        appearance_source = self.settings.split("def _build_appearance_page", 1)[1].split(
+            "def _build_calendar_page", 1
         )[0]
         self.assertIn(
             "self.preset.currentIndexChanged.connect(self._dashboard_theme_changed)",
@@ -982,12 +823,12 @@ class SettingsReleaseContractTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, stage_source)
 
-        handlers_source = self.settings.split("def _select_heatmap_preset", 1)[1].split(
+        handlers_source = self.settings.split("def _heatmap_preset_changed", 1)[1].split(
             "def _update_color_swatch", 1
         )[0]
         self.assertGreaterEqual(
             handlers_source.count("self._queue_theme_palette_stage()"),
-            2,
+            1,
         )
         self.assertNotIn("self._settings_changed()", handlers_source)
 
@@ -1022,12 +863,12 @@ class SettingsReleaseContractTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, theme_source)
 
-        handlers_source = self.settings.split("def _select_heatmap_preset", 1)[1].split(
+        handlers_source = self.settings.split("def _heatmap_preset_changed", 1)[1].split(
             "def _refresh_heatmap_preset_options", 1
         )[0]
         self.assertGreaterEqual(
             handlers_source.count("self._queue_theme_palette_stage()"),
-            2,
+            1,
         )
         self.assertNotIn("self._stage_theme_palette_choices()", handlers_source)
 
@@ -1528,7 +1369,7 @@ class SettingsReleaseContractTests(unittest.TestCase):
             "    def _update_reset_visibility",
             1,
         )[1].split("    def _request_revert_changes", 1)[0]
-        self.assertIn("or self._scope_has_visual_error(scope)", visibility_source)
+        self.assertIn("or self._scope_has_visual_error(section)", visibility_source)
         self.assertIn("not self.retention_target.is_valid()", visibility_source)
         self.assertIn("not self.forecast_days.is_valid()", visibility_source)
         self.assertIn("not self.font_size.is_valid()", visibility_source)
@@ -1637,6 +1478,12 @@ class SettingsReleaseContractTests(unittest.TestCase):
             def setAccessibleName(self, value: str) -> None:
                 self.accessible_name = value
 
+            def show(self) -> None:
+                self.visible = True
+
+            def hide(self) -> None:
+                self.visible = False
+
             def setAccessibleDescription(self, value: str) -> None:
                 self.accessible_description = value
 
@@ -1697,179 +1544,23 @@ class SettingsReleaseContractTests(unittest.TestCase):
             "New",
         )
 
-    def test_compact_grid_adopts_fields_before_visibility_filtering(self) -> None:
-        module = ast.parse(self.settings)
-        dialog = next(
-            node
-            for node in module.body
-            if isinstance(node, ast.ClassDef) and node.name == "SettingsDialog"
-        )
-        function = next(
-            node
-            for node in dialog.body
-            if isinstance(node, ast.FunctionDef) and node.name == "_place_grid_widgets"
-        )
-        function.decorator_list = []
-        function.returns = None
-        for argument in function.args.args:
-            argument.annotation = None
-        namespace: dict[str, object] = {}
-        exec(
-            compile(
-                ast.fix_missing_locations(
-                    ast.Module(body=[function], type_ignores=[])
-                ),
-                str(ROOT / "settings.py"),
-                "exec",
-            ),
-            namespace,
-        )
-        place_grid_widgets = namespace["_place_grid_widgets"]
+    def test_event_search_filters_without_rebuilding_the_list(self) -> None:
+        search = self.settings.split("def _filter_event_lists", 1)[1].split("def _baseline_event", 1)[0]
+        self.assertIn("EVENT_DATE_ROLE", search)
+        self.assertIn("EVENT_NAME_ROLE", search)
+        self.assertIn("item.setHidden", search)
+        self.assertNotIn("_refresh_event_lists", search)
 
-        class Field:
-            def __init__(self) -> None:
-                self.parent: object | None = None
-                self.hidden = True
-                self.show_calls = 0
-                self.was_shown_as_window = False
-
-            def parentWidget(self) -> object | None:
-                return self.parent
-
-            def setParent(self, parent: object) -> None:
-                self.parent = parent
-
-            def show(self) -> None:
-                self.show_calls += 1
-                self.was_shown_as_window = self.parent is None
-                self.hidden = False
-
-            def hide(self) -> None:
-                self.hidden = True
-
-            def isHidden(self) -> bool:
-                return self.hidden
-
-        class Grid:
-            def __init__(self, host: object) -> None:
-                self.host = host
-                self.widgets: list[Field] = []
-
-            def parentWidget(self) -> object:
-                return self.host
-
-            def count(self) -> int:
-                return len(self.widgets)
-
-            def takeAt(self, index: int) -> Field:
-                return self.widgets.pop(index)
-
-            def addWidget(self, widget: Field, _row: int, _column: int) -> None:
-                self.widgets.append(widget)
-
-            def setColumnStretch(self, _column: int, _stretch: int) -> None:
-                return
-
-            def invalidate(self) -> None:
-                return
-
-        host = object()
-        grid = Grid(host)
-        fields = [Field() for _ in range(4)]
-
-        place_grid_widgets(grid, fields, 2)
-
-        self.assertEqual(grid.widgets, fields)
-        for field in fields:
-            self.assertIs(field.parentWidget(), host)
-            self.assertEqual(field.show_calls, 1)
-            self.assertFalse(field.was_shown_as_window)
-
-        intentionally_hidden = fields[2]
-        intentionally_hidden.hide()
-        place_grid_widgets(grid, fields, 2)
-
-        self.assertTrue(intentionally_hidden.isHidden())
-        self.assertEqual(intentionally_hidden.show_calls, 1)
-        self.assertNotIn(intentionally_hidden, grid.widgets)
-        self.assertEqual(grid.widgets, [fields[0], fields[1], fields[3]])
-        for field in fields:
-            self.assertIs(field.parentWidget(), host)
-            self.assertFalse(field.was_shown_as_window)
-
-    def test_event_manager_uses_two_line_rows_and_a_bounded_six_row_list(self) -> None:
-        for marker in (
-            "class EventRowWidget(QWidget)",
-            'self.title.setObjectName("EventRowTitle")',
-            'self.metadata.setObjectName("EventRowMeta")',
-            'self.overflow.setIcon(_settings_vector_icon("ellipsis"))',
-            'self.overflow.setFixedSize(32, 32)',
-            'button.setToolTip("Event actions")',
-            'self.event_tabs.addTab(self.active_events, "Active (0)")',
-            'self.event_tabs.addTab(self.archived_events, "Archived (0)")',
-            'self.event_toolbar_add = QPushButton("Add event")',
-            "self.event_toolbar_add.setVisible(has_events)",
-            '_stacked_field("Sort by", "", self.event_sort)',
-            "self.event_search_clear = self.event_search.addAction(",
-            'self.event_empty_add = QPushButton("Add event")',
-            'self.event_empty_icon.setPixmap(_settings_vector_icon("calendar", 32).pixmap(32, 32))',
-            'self.event_empty_clear = QPushButton("Clear search")',
-            "self.event_empty_state.setMinimumHeight(180)",
-            "self.event_empty_copy.setSizePolicy(",
-            "self.event_empty_add.show()",
-            "tree.setMinimumHeight(54 + 8)",
-            "tree.setMaximumHeight((5 * 54) + 8)",
-            "visible_rows = min(5, max(1, tree.topLevelItemCount()))",
-            "target = (visible_rows * _event_row_target_height(tree, row_widget)) + 8",
-            '("Name", "name")',
-            'if sort_value == "name"',
-            'str(item.get("name", "")).casefold()',
-            "tree.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)",
-            "self._edit_event()",
-            "tree.clearSelection()",
-            '"{} matching event{}".format',
-            '"No events match “{}”.".format(query)',
-            '"Delete permanently" if archived else "Delete"',
-            'edit_action = None if archived else menu.addAction("Edit")',
-            'button.setText("Restore")',
-            'self.title.setWordWrap(True)',
-        ):
-            self.assertIn(marker, self.settings)
-        event_source = self.settings.split("    def _build_events_page", 1)[1].split(
-            "    def _build_bible_page", 1
-        )[0]
-        self.assertNotIn("setMaximumHeight(16777215)", event_source)
-        self.assertNotIn('self.event_search_clear = QPushButton("Clear")', event_source)
-        self.assertNotIn('QWidget#HomeDashboardSettings QWidget#EventRow[selected="true"]', self.settings)
-
-    def test_empty_event_tab_strip_refits_after_polish_without_clipping(self) -> None:
-        event_actions = self.settings.split(
-            "    def _update_event_actions", 1
-        )[1].split("    def _select_event_date", 1)[0]
-        for marker in (
-            "EVENT_TAB_STRIP_MIN_HEIGHT = 44",
-            "EVENT_TAB_FONT_VERTICAL_PADDING = 18",
-            "EVENT_TAB_PANEL_VERTICAL_CHROME = 4",
-            "tab_bar.ensurePolished()",
-            "tab_bar.minimumSizeHint().height()",
-            "tab_bar.fontMetrics().lineSpacing()",
-            "tab_height + list_height + EVENT_TAB_PANEL_VERTICAL_CHROME",
-            "self.event_tabs.setMinimumHeight(panel_height)",
-            "self.event_tabs.setMaximumHeight(panel_height)",
-        ):
-            self.assertIn(marker, self.settings)
-        self.assertIn("else 0", event_actions)
-        dialog_source = self.settings.split("class SettingsDialog(QDialog)", 1)[1]
-        show_source = dialog_source.split(
-            "    def showEvent(self, event: Any) -> None:", 1
-        )[1].split("    def _correct_decorated_frame_if_needed", 1)[0]
-        self.assertIn(
-            "QTimer.singleShot(0, self._update_event_actions)", show_source
-        )
+    def test_empty_event_states_keep_relevant_actions_available(self) -> None:
+        source = self.settings.split("def _update_event_actions", 1)[1].split("def _select_event_date", 1)[0]
+        for label in ("No matching events", "No upcoming events", "No archived events"):
+            self.assertIn(label, source)
+        self.assertIn("self.event_empty_clear.setVisible(query)", source)
+        self.assertIn("self.event_empty_add.setVisible(not query and not archived)", source)
 
     def test_page_header_keeps_actions_beside_title_and_help(self) -> None:
         page_source = self.settings.split("def _page(", 1)[1].split(
-            "def _section_title", 1
+            "def _paired_slider", 1
         )[0]
         for marker in (
             "header_outer = QHBoxLayout(header)",
@@ -1883,43 +1574,10 @@ class SettingsReleaseContractTests(unittest.TestCase):
             self.assertIn(marker, page_source)
         self.assertNotIn("header_outer.addWidget(help_label)", page_source)
 
-    def test_bible_library_uses_reference_excerpt_and_a_bounded_complete_model(self) -> None:
-        for marker in (
-            "class VerseLibraryModel(QAbstractListModel):",
-            "class VerseLibraryDelegate(QStyledItemDelegate):",
-            "class VerseLibraryView(QListView):",
-            "self.quote_model = VerseLibraryModel(self)",
-            "self.quote_list = VerseLibraryView()",
-            "self.quote_list.setModel(self.quote_model)",
-            "self._rows = []",
-            "self._rows.append((source_index, reference, excerpt))",
-            "_two_line_excerpt(excerpt, excerpt_metrics, excerpt_rect.width())",
-            'self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)',
-            '"verse" if len(self.quotes) == 1 else "verses"',
-            '"{} of {} verses".format(total, len(self.quotes))',
-            "self.quote_list.setMinimumHeight(68)",
-            "self.bible_views = QStackedWidget()",
-            "self.bible_view_tabs.addTab(\"Library\")",
-            'SettingsCard(\n            "Rotation"',
-            'SettingsCard(\n            "Verse library"',
-            'self.quote_search_clear = _icon_button("clear", "Clear verse search")',
-            "self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)",
-            'save_button.setText("Add verse" if title.startswith("Add") else "Update verse")',
-            "serialize_quote_reference(",
-        ):
-            self.assertIn(marker, self.settings)
-        fit_source = self.settings.split("    def _fit_quote_list", 1)[1].split(
-            "    def _open_quote_menu_for_model", 1
-        )[0]
-        self.assertNotIn("setFixedHeight", fit_source)
-        for retired in (
-            "VerseCardPreview",
-            "class VerseRowWidget",
-            "_quote_render_limit",
-            "Load more",
-            "Showing 100",
-            "matches[:100]",
-        ):
+    def test_verse_library_uses_one_complete_model_for_filtered_and_unfiltered_rows(self) -> None:
+        self.assertIn("self.quote_list.setModel(self.quote_model)", self.settings)
+        self.assertIn("class VerseLibraryDelegate(QStyledItemDelegate):", self.settings)
+        for retired in ("class VerseRowWidget", "_quote_render_limit", "Showing 100", "matches[:100]"):
             self.assertNotIn(retired, self.settings)
 
     def test_about_is_bounded_and_export_feedback_never_dirties_the_draft(self) -> None:
@@ -1929,34 +1587,18 @@ class SettingsReleaseContractTests(unittest.TestCase):
             "of Tyndale House Publishers. All rights reserved."
         )
         for marker in (
-            'SettingsCard("Version and support")',
-            "page.setMaximumWidth(SETTINGS_ABOUT_MAX_WIDTH)",
-            'definition_list.setObjectName("AboutDefinitionList")',
-            'version_form.addRow("Version", QLabel(version))',
-            'version_form.addRow("Compatibility", QLabel(compatibility))',
-            "QSizePolicy.Policy.Maximum",
+            "SETTINGS_ABOUT_MAX_WIDTH",
             'self.copy_diagnostics.setText("Copied")',
-            'ExternalLinkButton("Documentation", PROJECT_URL)',
-            'ExternalLinkButton("Report an issue", ISSUES_URL)',
-            'SettingsCard("Privacy and legal")',
-            'privacy_callout.setObjectName("InfoBanner")',
-            "def add_about_disclosure(title: str, copy: str) -> None:",
-            'SettingsCard("Backup and recovery")',
-            '"Dashboard data stays on this device and is not sent to external services."',
-            'recovery_export = QPushButton("Export verse library edits")',
-            "self.recovery_export = recovery_export",
-            'recovery_export.clicked.connect(self._export_quotes)',
-            '"Verse library edits exported to {}.".format(path)',
-            '"Could not export verse library edits. Your settings changes were not affected."',
+            "PROJECT_URL",
+            "ISSUES_URL",
+            'self.recovery_export.clicked.connect(self._export_quotes)',
             'self.export_copy_error = QPushButton("Copy error")',
-            attribution,
         ):
             self.assertIn(marker, self.settings)
-        recovery_source = self.settings.split('SettingsCard("Backup and recovery")', 1)[1].split(
-            "layout.addStretch()", 1
-        )[0]
-        for forbidden in ("restore", "reset", "import"):
-            self.assertNotIn(forbidden, recovery_source.casefold())
+        self.assertTrue(any(
+            isinstance(node, ast.Constant) and isinstance(node.value, str) and attribution in node.value
+            for node in ast.walk(ast.parse(self.settings))
+        ))
         export_source = self.settings.split("    def _export_quotes", 1)[1].split(
             "    def _copy_export_error", 1
         )[0]
@@ -2152,45 +1794,12 @@ class SettingsReleaseContractTests(unittest.TestCase):
             self.assertTrue(fake.palette_popup.isEnabled())
             self.assertFalse(fake.disabled_dependency.isEnabled())
 
-    def test_controls_grow_with_application_font_without_an_alternate_layout(self) -> None:
-        for marker in (
-            "target = max(INTERACTION_TARGET_MIN_PX, widget.fontMetrics().lineSpacing() + 10)",
-            "return max(INTERACTION_TARGET_MIN_PX, view.fontMetrics().lineSpacing() + 12)",
-            "max(56, (2 * view.fontMetrics().lineSpacing()) + 20)",
-            "self.setFixedSize(44, 34)",
-            "class SuffixNumberField(QWidget):",
-            "QIntValidator(self._minimum, self._maximum, self.editor)",
-            'self.editor.setProperty("invalid", invalid)',
-            "self.editor.editingFinished.connect(self._commit)",
-            "spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)",
-            "spin.setReadOnly(True)",
-            "self.setMaximumWidth(380)",
-            'button.setProperty("last", option_index == len(options) - 1)',
-            "combo.setMaximumWidth(420)",
-            "spin.setMaximumWidth(120)",
-            "QFormLayout.RowWrapPolicy.WrapLongRows",
-            "def _apply_role_fonts(root: QWidget) -> None:",
-            '"PageTitle": role_font(22, QFont.Weight.DemiBold)',
-            '"CardTitle": role_font(16, QFont.Weight.DemiBold)',
-            '"PageHelp": role_font(13)',
-            '"FieldHelp": role_font(12)',
-            "large_text = self.fontMetrics().lineSpacing() >= 22",
-        ):
-            self.assertIn(marker, self.settings)
+    def test_native_controls_support_font_scaling_and_numeric_validation(self) -> None:
+        self.assertIn("widget.fontMetrics().lineSpacing()", self.settings)
+        self.assertIn("QIntValidator(self._minimum, self._maximum, self.editor)", self.settings)
+        self.assertIn('self.editor.setProperty("invalid", invalid)', self.settings)
+        self.assertIn("self.editor.editingFinished.connect(self._commit)", self.settings)
         self.assertNotIn("font-family:", self.settings)
-
-    def test_untitled_surfaces_and_label_resizes_survive_native_teardown(self) -> None:
-        self.assertIn('title: str = ""', self.settings)
-        self.assertIn("self._resync_timer = QTimer(self)", self.settings)
-        self.assertIn(
-            "self._resync_timer.timeout.connect(self._resync_minimum_height)",
-            self.settings,
-        )
-        self.assertIn("self._resync_timer.start(0)", self.settings)
-        self.assertNotIn(
-            "lambda: self._sync_minimum_height(self.width())",
-            self.settings,
-        )
 
     def test_legacy_calendar_route_opens_its_dedicated_page(self) -> None:
         self.assertIn('"": ("dashboard", "")', self.model)

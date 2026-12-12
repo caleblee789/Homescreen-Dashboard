@@ -40,9 +40,32 @@ PACKAGE_FILES = [
     "verse.py",
     "web/dashboard.css",
     "web/dashboard.js",
-    "web/streak-flame.svg",
+    "web/book.svg",
+    "web/calendar.svg",
+    "web/clock.svg",
+    "web/flame.svg",
+    "web/lifetime.svg",
+    "web/missed.svg",
+    "web/next.svg",
+    "web/previous.svg",
+    "web/reviewed.svg",
     "web/settings.svg",
-    "web/today-badge.svg",
+    "web/total.svg",
+    "web/week.svg",
+    "web/twilight.png",
+    "web/SourceSerif4-Regular.woff2",
+    "web/SourceSerif4-LICENSE.txt",
+    "assets/Lucide-LICENSE.txt",
+    *[f"assets/icons/{name}.svg" for name in (
+        "add", "archive", "arrow-up-right", "book-library", "book-nav",
+        "book-nav-active", "bug", "calendar-clock", "calendar-clock-active", "calendar-nav",
+        "calendar-nav-active", "check", "chevron-down", "chevron-right", "close",
+        "close-editor", "contrast", "copy", "dashboard", "dashboard-active",
+        "discard", "download", "edit", "emerald", "event-day",
+        "event-month", "file-text", "graphite", "info", "info-active",
+        "minus", "palette", "palette-active", "plus", "refresh",
+        "reset", "sapphire", "search", "shield", "shield-check",
+    )],
     "web/InterVariable.woff2",
     "web/Inter-LICENSE.txt",
     "user_files/README.txt",
@@ -76,9 +99,12 @@ RELEASE_CONTRACT_FILES = (
 )
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 FIXED_TIMESTAMP = (2026, 9, 27, 0, 0, 0)
-EXPECTED_PACKAGE_MEMBER_COUNT = 31
+EXPECTED_PACKAGE_MEMBER_COUNT = 84
 EXPECTED_PACKAGE_LINKS = frozenset({
     "https://github.com/rsms/inter",
+    "https://github.com/adobe-fonts/source-serif",
+    "https://lucide.dev",
+    "http://www.adobe.com/",
     "http://scripts.sil.org/OFL",
     "https://buymeacoffee.com/caleblee78f",
     "https://ankiweb.net/shared/info/1888718775",
@@ -183,6 +209,12 @@ def _validate_package_inputs() -> None:
         if marker not in notice_text:
             raise ValueError("packaged third-party notices are incomplete")
 
+    for license_file in ("web/SourceSerif4-LICENSE.txt", "web/Inter-LICENSE.txt", "assets/Lucide-LICENSE.txt"):
+        if "copyright" not in sources[license_file].casefold():
+            raise ValueError(f"missing bundled license in {license_file}")
+    for resource in re.findall(r'url\(["\']?([^)"\']+)', sources["web/dashboard.css"]):
+        if f"web/{resource}" not in payloads:
+            raise ValueError(f"dashboard asset is missing: {resource}")
     _validate_no_packaged_secrets(sources)
     links = frozenset(
         match
@@ -191,7 +223,7 @@ def _validate_package_inputs() -> None:
         if not (relative.endswith(".svg") and match == "http://www.w3.org/2000/svg")
     )
     if links != EXPECTED_PACKAGE_LINKS or any(
-        not link.startswith("https://") and link != "http://scripts.sil.org/OFL"
+        not link.startswith("https://") and link not in {"http://scripts.sil.org/OFL", "http://www.adobe.com/"}
         for link in links
     ):
         raise ValueError("packaged external link allowlist drifted")
@@ -440,24 +472,24 @@ def _validate_visual_matrix(matrix: dict) -> None:
     viewport_cases = matrix.get("fixed_viewport_cases", [])
     if [(entry.get("viewport_width"), entry.get("root_width"), entry.get("layout"))
         for entry in viewport_cases] != [
-        (1440, 1200, "fixed-2x2"), (1191, 1200, "fixed-2x2"), (620, 1200, "fixed-2x2")
+        (1440, 1200, "progress-and-summary"), (1191, 1159, "progress-and-summary"), (620, 588, "stacked")
     ]:
         raise ValueError("dashboard fixed viewport matrix drifted")
     layout = matrix.get("dashboard_layout_contract", {})
     expected_layout = {
-        "root_width_rule": "1200px",
-        "rendered_deck_gap_range": [28, 30],
-        "addon_top_margin_target": 30,
+        "root_width_rule": "min(1200px, 100% - 32px)",
+        "rendered_deck_gap_range": [30, 32],
+        "addon_top_margin_target": 32,
         "desktop_columns": ["minmax(0, 1fr)", "436px"],
         "desktop_column_gap": 16,
         "rail_gap": 12,
-        "summary_grid_minimum_height": 432,
-        "summary_grid_shape": [2, 2],
+        "summary_grid_minimum_height": 476,
+        "summary_grid_shape": [1, 2],
         "summary_card_minimum_width": 212,
-        "summary_card_padding": [15, 15, 15],
+        "summary_card_padding": [17, 16, 17, 18],
         "metric_column_gap": 6,
         "metric_minimum_visible_gap": 6,
-        "horizontal_scroll_owner": "document",
+        "horizontal_scroll_owner": "calendar-if-needed",
         "fixed_metric_columns": 2,
         "month_bottom_alignment": {"calendar_to_bible_tolerance": None},
         "year_bottom_alignment": {"calendar_to_summary_grid_tolerance": None},
@@ -467,11 +499,11 @@ def _validate_visual_matrix(matrix: dict) -> None:
     year_heatmap = layout.get("year_heatmap", {})
     if year_heatmap != {
         "wide_cell_size": 10,
-        "gap": 2,
-        "usable_width_percent_range": [85, 90],
-        "sizing": "fixed-shell-square",
+        "gap": 2.5,
+        "usable_width_percent_range": [94, 100],
+        "sizing": "fluid-square",
         "minimum_width_floor": "none",
-        "internal_horizontal_scrolling": False,
+        "internal_horizontal_scrolling": True,
     }:
         raise ValueError("Year heatmap visual contract drifted")
 
@@ -502,8 +534,8 @@ def validate_sources() -> dict:
     if manifest.get("package") != "home_dashboard_overhaul" or manifest.get("name") != "Home Screen Dashboard":
         raise ValueError("unexpected add-on identity")
     version = manifest.get("human_version")
-    if not isinstance(version, str) or not VERSION_RE.fullmatch(version) or version != "1.9.2":
-        raise ValueError("release artifact must use semantic version 1.9.2")
+    if not isinstance(version, str) or not VERSION_RE.fullmatch(version) or version != "1.10.0":
+        raise ValueError("release artifact must use semantic version 1.10.0")
     if (manifest.get("min_point_version"), manifest.get("max_point_version")) != (260800, 260903):
         raise ValueError("release must support Anki 26.8 and record the tested 26.9.3 version")
     if config.get("schema_version") != 8:
@@ -523,24 +555,24 @@ def validate_sources() -> dict:
         raise ValueError("dashboard text scale must default to 100")
     dashboard_architecture = surface_contract.get("dashboard_architecture", {})
     expected_dashboard_architecture = {
-        "width_rule": "1200px",
+        "width_rule": "min(1200px, 100% - 32px)",
         "maximum_width": 1200,
         "minimum_side_margin": 16,
-        "top_spacing": 30,
-        "rendered_deck_gap_range": [28, 30],
+        "top_spacing": 32,
+        "rendered_deck_gap_range": [30, 32],
         "desktop_column_gap": 16,
         "desktop_rail_width": 436,
-        "horizontal_scroll_owner": "document",
+        "horizontal_scroll_owner": "calendar-if-needed",
         "fixed_metric_columns": 2,
-        "summary_grid_minimum_height": 432,
+        "summary_grid_minimum_height": 476,
         "summary_card_minimum_width": 212,
-        "summary_card_padding": [15, 15, 15],
+        "summary_card_padding": [17, 16, 17, 18],
         "metric_column_gap": 6,
         "month_calendar_to_bible_bottom_tolerance": None,
         "year_calendar_to_summary_grid_bottom_tolerance": None,
         "year_wide_cell_size": 10,
-        "year_heatmap_width_percent_range": [85, 90],
-        "year_internal_horizontal_scrolling": False,
+        "year_heatmap_width_percent_range": [94, 100],
+        "year_internal_horizontal_scrolling": True,
     }
     if any(
         dashboard_architecture.get(key) != value
@@ -567,10 +599,10 @@ def validate_sources() -> dict:
         "analytics.py": (
             "due_load_reference", "math.ceil(len(forecast_counts) * .90)",
             "queue IN (-2, -3)", "type IN (1, 3)",
-            "due = original_due if original_deck else current_due",
+            "CASE WHEN odid != 0 THEN odue ELSE due END",
             "deck_due_tree", "_limited_new_for_deck_node", "GROUP BY did",
-            "def _retention_eligible_condition", "def _history_period_aggregate",
-            "def _scheduler_day_index_expression", "REVLOG_RESCHEDULED = 5",
+            "def _retention_eligible_condition", "def _history_facts_query",
+            "def _scheduler_day_bounds_ms", "REVLOG_RESCHEDULED = 5",
         ),
         "config_schema.py": (
             "SCHEMA_VERSION = 8", "presets_by_theme", "retention_target",
@@ -602,8 +634,8 @@ def validate_sources() -> dict:
         "renderer.py": (
             "hdo-calendar-footer", "hdo-date-state-chip", "hdo-event-rows",
             "hdo-calendar-footer-content", "hdo-summary-metrics-grid", "hdo-bible-card",
-            "Initial cards due", "New cards studied", "Cards buried", "Time spent",
-            "hdo-progress-fill", "progress.initial_cards_due",
+            "progress.initial_cards_due", "today.new_cards_studied", "today.cards_buried", "Time spent",
+            "hdo-progress-fill", "data-hdo-add-event",
             "last_seven_days.average_cards_per_day", "last_seven_days.time_spent",
             "data-hdo-progress-label",
             "retention_target", "day_insight_payload",
@@ -627,22 +659,20 @@ def validate_sources() -> dict:
             "action.triggered.connect(controller.open_settings)",
             "self.settings_shell.setMaximumWidth(SETTINGS_SHELL_MAX_WIDTH)", "self.sidebar_panel.setFixedWidth(SETTINGS_SIDEBAR_WIDTH)",
             "self.compact_nav = QComboBox", "SETTINGS_COMPACT_BODY_WIDTH = 860",
-            "SETTINGS_TWO_COLUMN_CONTENT_WIDTH = 760",
             "SETTINGS_SHELL_MAX_WIDTH = 1264", "SETTINGS_PAGE_MAX_WIDTH = 1080",
-            "SETTINGS_ABOUT_MAX_WIDTH = 1080", "SETTINGS_HEADER_HEIGHT = 72",
-            "SETTINGS_FOOTER_MIN_HEIGHT = 56", "ScrollBarAlwaysOff",
+            "SETTINGS_ABOUT_MAX_WIDTH = 1080", "SETTINGS_HEADER_HEIGHT = 104",
+            "SETTINGS_FOOTER_MIN_HEIGHT = 72", "ScrollBarAlwaysOff",
             "self.footer.setFixedHeight(SETTINGS_FOOTER_MIN_HEIGHT)",
-            "host = grid.parentWidget()", "widget.setParent(host)",
-            "widget.show()", "if not widget.isHidden():",
+            "class PreferenceGroup", "class CalendarSample", "class DashboardMark",
             "self.heatmap_preset = ChoiceCardGroup(", "def _refresh_heatmap_preset_options",
             "class ChoiceCardGroup(SegmentedControl):", "class BibleAppearancePreview(QWidget):",
             "class SettingsEditorDialog(QDialog):",
             "def _connect_change_signals(self) -> None:",
             "def _settings_changed(self, *_args: object) -> None:",
-            'SettingsCard("Study metrics", "", "Reset")', '"Calendar display",',
-            'SettingsCard("Calendar range", "", "Reset")', "class DisclosureHeader",
+            'PreferenceGroup("Study preferences")', 'PreferenceGroup("Calendar layout")',
+            'PreferenceGroup("Date range")', "class DisclosureHeader",
             "class EventRowWidget", "class VerseLibraryModel", "class VerseLibraryDelegate",
-            "def _attach_event_menu", 'self.revert_button = QPushButton("Discard changes")',
+            "def _invoke_event_action", 'self.revert_button = QPushButton("Discard changes")',
             "class SettingsFooter", 'self.error_label.setObjectName("InlineSaveError")',
             "Could not save changes. Your draft is still available.",
             'self._set_status("saving", "Saving changes…")',
@@ -653,8 +683,8 @@ def validate_sources() -> dict:
             "QTimer.singleShot(0, self._correct_decorated_frame_if_needed)",
             "if available.contains(frame):",
             "self.move(self.pos() + QPoint(dx, dy))",
-            "scope_differs_from_defaults", 'SettingsCard("Version and support")',
-            'SettingsCard("Privacy and legal")',
+            "scope_differs_from_defaults", 'PreferenceGroup("Help & support")',
+            'PreferenceGroup("Data & backups")',
             "MAX_VERSE_IMPORT_BYTES = 16 * 1024 * 1024",
             "source.read(MAX_VERSE_IMPORT_BYTES + 1)",
         ),
@@ -669,32 +699,18 @@ def validate_sources() -> dict:
             "last_seven_days.time_spent", "data-hdo-progress-label",
             'send("diagnostics", {})', "document.scrollingElement",
             "function visibleBottomActionContainer(root)",
-            "var clearance = footerHeight + 24", "new global.ResizeObserver(update)",
+            "footerHeight + 24", "new global.ResizeObserver(update)",
             'relationship: "Events on this date"', 'edit.dataset.hdoEditEvent = ""',
             "setYearScrollPosition", "state.yearScrollLeft = yearScrollFrame.scrollLeft",
             "root.dataset.hdoLastUpdatedAt",
         ),
         "web/dashboard.css": (
-            "hdo-calendar-footer", "hdo-calendar-card-action", "hdo-context-action--primary",
-            "width: 1200px", "max-width: 1200px",
-            "margin: 30px max(16px, calc((100% - 1200px) / 2)) 0", "--dashboard-column-gap: 16px",
-            "--rail-gap: 12px", "--summary-pad-x: 15px", "--metric-column-gap: 6px",
-            "padding: 0 0 var(--hdo-bottom-clearance)", "pointer-events: none",
-            "min-width: min(190px", "max-width: min(220px",
-            "repeat(2, minmax(170px, 1fr))", "grid-auto-rows: auto",
-            "min-height: 432px",
-            "padding: 15px var(--summary-pad-x)",
-            "column-gap: var(--metric-column-gap)",
-            "minmax(0, 1fr) 436px",
-            "repeat(6, max(38px, calc(38px * var(--hdo-scale))))",
-            "var(--hdo-year-label-width) repeat(var(--hdo-year-weeks, 53), var(--hdo-year-cell-size))",
-            "--hdo-year-cell-size: clamp(var(--hdo-year-cell-min),",
-            "min-block-size: 7px",
-            "hdo-progress-headline", "hdo-metric-headline",
-            "grid-template-rows: auto 1fr auto", "padding: 15px 16px 14px",
-            'hdo-calendar-footer-content .hdo-calendar-context',
-            'hdo-calendar-footer-content[data-hdo-footer-verse="true"]',
-            "var(--heat-due-mark-3)", "var(--progress-complete)",
+            "max-width: 1200px", "minmax(0, 1fr) 436px", "@container hdo-dashboard",
+            "--dashboard-column-gap: 16px", "--rail-gap: 12px",
+            "var(--hdo-bottom-clearance)", "var(--hdo-year-weeks, 53)",
+            "hdo-progress-track", "hdo-session", "hdo-queue", "hdo-metric-headline",
+            "hdo-calendar-footer", "hdo-context-action--primary", "hdo-bible-card",
+            "var(--heat-due-mark-3)", "var(--hdo-progress-percent)",
             "hdo-event-marker", "hdo-loading-layout", "backdrop-filter",
             "hdo-year-weekday-label", "background: transparent",
         ),
@@ -707,17 +723,6 @@ def validate_sources() -> dict:
     dialog_source = sources["settings.py"].split(
         "class SettingsDialog(QDialog):", 1
     )[1].split("def _object_name", 1)[0]
-    grid_mount_source = dialog_source.split(
-        "    def _place_grid_widgets(", 1
-    )[1].split("    def _reflow_compact_grids", 1)[0]
-    if not (
-        grid_mount_source.index("widget.setParent(host)")
-        < grid_mount_source.index("widget.show()")
-        < grid_mount_source.index("if not widget.isHidden():")
-    ):
-        raise ValueError(
-            "Settings grid fields must be parented before show and visibility filtering"
-        )
     apply_theme_source = dialog_source.split("    def _apply_theme(", 1)[1].split(
         "    def _update_forecast_range_visibility", 1
     )[0]
@@ -821,7 +826,7 @@ def validate_sources() -> dict:
         surface_contract, visual_matrix, capture_contract, probe_contract,
         surface_registry,
     )):
-        raise ValueError("1.9.2 release authorities use different versions")
+        raise ValueError("1.10.0 release authorities use different versions")
     if surface_registry.get("surfaces") != surface_contract.get("canonical_surfaces"):
         raise ValueError("surface registry differs from the canonical surface authority")
     if capture_plan.release != version:
@@ -869,14 +874,14 @@ def validate_sources() -> dict:
         "shell_maximum_width": 1264,
         "page_maximum_width": 1080,
         "about_page_maximum_width": 1080,
-        "rail_width": 184,
-        "header_height": 72,
-        "footer_height": 56,
-        "compact_navigation": "labelled synchronized section dropdown below the 860 px supported minimum; the 184 px sidebar remains visible at supported widths",
-        "rendered_previews": "compact five-step calendar palette ramp and live Bible appearance preview only; no embedded dashboard preview",
+        "rail_width": 224,
+        "header_height": 104,
+        "footer_height": 72,
+        "compact_navigation": "labelled synchronized section dropdown below the 860 px supported minimum; the 224 px sidebar remains visible at supported widths",
+        "rendered_previews": "six-level calendar ramps, forecast example and live verse preview in native Qt",
         "active_dialog_reference": "one temporary controller reference exists only during modal exec for re-entry routing and is cleared in finally",
         "primary_prompts": "stacked overlay children keep the Settings shell visible beneath a tokenized scrim and never create another window",
-        "auxiliary_dialogs": "single-title 480-to-540 px event and verse editors are parented window-modal dialogs clamped to 80 percent of the Settings body; native file and color pickers remain parented",
+        "auxiliary_dialogs": "single-title 476-to-540 px event and verse editors are parented window-modal dialogs clamped to 80 percent of the Settings body; native file and color pickers remain parented",
         "editor_titles": "event and verse editors use one native title only, are parented and window-modal, and stage Add event, Update event, Add verse, or Update verse into the global draft",
         "save_close": "stable Save changes label during saving; mutation controls and close are disabled; failures preserve the draft; dirty close offers Cancel, Discard changes, and Save and close with pending-close cleared on failure",
         "settings_profile_acceptance_gate": "a structured exact-package macOS report must pass both full-screen opening paths with no desktop or Space switch; the 63 PNGs cannot satisfy or waive this gate",
@@ -908,12 +913,12 @@ def validate_sources() -> dict:
     if not (0 < wide_counts["initial"] <= full_counts["initial"] and wide_counts["restart"] <= full_counts["restart"]):
         raise ValueError("wide 100 percent profile is not a valid subset of the full capture plan")
     if full_counts != {"initial": 114, "restart": 2, "total": 116}:
-        raise ValueError("corrected 1.9.2 full capture count must be 116")
+        raise ValueError("corrected 1.10.0 full capture count must be 116")
     settings_counts = capture_plan.counts("settings")
     if settings_counts != {"initial": 62, "restart": 1, "total": 63}:
-        raise ValueError("minimal 1.9.2 Settings capture count must be exactly 63")
+        raise ValueError("minimal 1.10.0 Settings capture count must be exactly 63")
     if 2 + len(capture_plan.detail_groups("settings")) > 14:
-        raise ValueError("minimal 1.9.2 Settings evidence exceeds 14 sheets")
+        raise ValueError("minimal 1.10.0 Settings evidence exceeds 14 sheets")
     structured_gate_id = "macos-fullscreen-no-space-switch-menu-and-dashboard-gear"
     if capture_plan.profile("settings").get("required_structured_manual_results") != [
         structured_gate_id

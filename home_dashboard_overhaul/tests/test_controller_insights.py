@@ -517,7 +517,7 @@ class ControllerCapabilityTests(unittest.TestCase):
             FakeQTimer.run_next()
             self.assertEqual(FakeSettingsDialog.instances, [])
 
-    def test_year_scroll_position_survives_a_controller_rerender(self) -> None:
+    def test_panel_and_year_scroll_positions_survive_a_controller_rerender(self) -> None:
         message = "hdo:" + json.dumps({
             "command": "calendar_year_scroll",
             "payload": {"left": 137.5},
@@ -527,9 +527,15 @@ class ControllerCapabilityTests(unittest.TestCase):
 
         self.controller.snapshot = sample_snapshot(date(2026, 8, 17))
         self.controller.cache_key = self.controller._key()
-        content = SimpleNamespace(stats="")
-        self.controller.on_deck_browser_render(FakeDeckBrowser(), content)
-        self.assertIn('"year_scroll_left":137.5', content.stats)
+        other = '<section id="other-panel">Other add-on</section>'
+        for position in ("top", "bottom"):
+            self.controller.config["home_screen"]["position"] = position
+            content = SimpleNamespace(stats='<div id="studiedToday">Native count</div>' + other)
+            self.controller.on_deck_browser_render(FakeDeckBrowser(), content)
+            self.assertIn('"year_scroll_left":137.5', content.stats)
+            self.assertNotIn("studiedToday", content.stats)
+            self.assertEqual(content.stats.count(other), 1)
+            self.assertEqual(content.stats.index("hdo-dashboard") < content.stats.index(other), position == "top")
 
     def test_today_selection_requests_one_fresh_year_centering_pass(self) -> None:
         self.controller.year_scroll_left = 137.5
@@ -734,6 +740,12 @@ class ControllerCapabilityTests(unittest.TestCase):
         rotation = json.loads(self.module.ROTATION_STATE_PATH.read_text(encoding="utf-8"))
         self.assertEqual(rotation["quote"], preferred)
         self.assertEqual(self.controller.rotator._memory_quote, preferred)
+
+        # Changing a different entry must not silently replace a manual choice.
+        staged["bible"]["quotes"][0] = "An edited library entry"
+        self.controller.save_config(staged)
+        reopened = self.module.DashboardController()
+        self.assertEqual(reopened.rotator.current_quote(staged["bible"]["quotes"], "manual"), preferred)
 
     def test_manual_verse_failure_rolls_back_config_and_previous_state_bytes(self) -> None:
         previous_config = deepcopy(self.controller.config)

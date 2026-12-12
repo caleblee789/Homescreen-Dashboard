@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "release": "1.9.2",
+  "release": "1.10.0",
   "status": "required-before-release",
   "authority": "qa/calendar_surface_manifest_1_8_7.json",
   "visual_matrix": "qa/visual_regression_matrix_1_8_7.json",
@@ -64,14 +64,14 @@
       "requirements": [
         "complete-decorated-window",
         "live-settings-surface-sample-match",
-        "184px-vertical-sidebar",
+        "224px-vertical-sidebar",
         "same-page-tree",
         "single-page-body-scroller",
         "fixed-header-and-footer-fully-onscreen",
         "native-qt-controls-only",
         "zero-horizontal-scroll-range",
         "visible-controls-within-content-viewport",
-        "compact-five-step-calendar-palette-and-live-bible-appearance-previews-only-no-embedded-dashboard-preview"
+        "six-step-calendar-palette-and-native-calendar-and-verse-previews"
       ]
     },
     {
@@ -127,7 +127,7 @@
         "logical-1080x760-default-860x640-minimum-v4-decorated-window-clamped",
         "parented-standard-dialog-exec-lifecycle",
         "set-window-fresh-open-captures-anki-with-dialog",
-        "compact-five-step-calendar-palette-and-live-bible-appearance-previews-only-no-embedded-dashboard-preview",
+        "six-step-calendar-palette-and-native-calendar-and-verse-previews",
         "event-row-opens-editor-without-persistent-selection",
         "complete-verse-model-search",
         "footer-local-save-feedback",

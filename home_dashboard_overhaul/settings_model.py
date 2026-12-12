@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Dict, Iterable, Mapping, MutableMapping, Optional, Sequence, Tuple
 
-from .config_schema import default_config, normalize_config
+from .config_schema import normalize_config
 from .models import DashboardSnapshot, EventItem, ValueState
 from .verse import verse_within_limit
 
@@ -67,14 +67,14 @@ def history_range_choice(history_days: object, ignore_before: object) -> str:
         days = int(history_days)
     except (TypeError, ValueError, OverflowError):
         days = 0
-    return str(days) if days in {90, 180, 365} else HISTORY_RANGE_ALL
+    return str(days) if 0 < days <= 36500 else HISTORY_RANGE_ALL
 
 
 def history_range_values(choice: object, custom_start: object) -> Tuple[int, str]:
     """Return canonical ``history_days`` and ``ignore_before`` values."""
 
     selected = str(choice or "")
-    if selected in {HISTORY_RANGE_90, HISTORY_RANGE_180, HISTORY_RANGE_365}:
+    if selected.isdecimal() and len(selected) <= 5 and 0 < int(selected) <= 36500:
         return int(selected), ""
     if selected == HISTORY_RANGE_CUSTOM:
         try:
@@ -415,6 +415,7 @@ _SECTION_TARGETS = {
     "calendar_data": ("calendar", ""),
     "event": ("events", ""),
     "events": ("events", ""),
+    "add_event": ("events", "add"),
     "bible": ("bible_verse", ""),
     "bible verse": ("bible_verse", ""),
     "bible_verse": ("bible_verse", ""),
@@ -518,7 +519,7 @@ def _leaf_values(value: object, prefix: Path = ()) -> Dict[Path, object]:
         for key, child in value.items():
             flattened.update(_leaf_values(child, prefix + (str(key),)))
         return flattened
-    return {prefix: deepcopy(value)}
+    return {prefix: value}
 
 
 def changed_paths(left: Mapping[str, Any], right: Mapping[str, Any]) -> frozenset[Path]:
@@ -664,7 +665,6 @@ _RESET_DEFAULT_PATHS = {
     "calendar": (
         _CALENDAR_DISPLAY_RESET_PATHS
         + _CALENDAR_RANGE_RESET_PATHS
-        + _LOCAL_DATA_RESET_PATHS
     ),
     "dashboard": (
         _STUDY_METRICS_RESET_PATHS
@@ -690,8 +690,8 @@ class SettingsDraft:
     """Normalized baseline plus staged values and reversible operations."""
 
     def __init__(self, baseline: Mapping[str, Any]) -> None:
-        self.defaults = normalize_config(default_config())
-        self.baseline = normalize_config(deepcopy(dict(baseline)))
+        self.defaults = normalize_config({})
+        self.baseline = normalize_config(baseline)
         self.values = deepcopy(self.baseline)
 
     @property
@@ -715,10 +715,10 @@ class SettingsDraft:
         }
 
     def replace_values(self, values: Mapping[str, Any]) -> None:
-        self.values = normalize_config(deepcopy(dict(values)))
+        self.values = normalize_config(values)
 
     def replace_all(self, latest: Mapping[str, Any]) -> None:
-        self.baseline = normalize_config(deepcopy(dict(latest)))
+        self.baseline = normalize_config(latest)
         self.values = deepcopy(self.baseline)
 
     def reset_section(self, section: object) -> bool:
@@ -795,7 +795,7 @@ class SettingsDraft:
         return False
 
     def rebase(self, latest: Mapping[str, Any]) -> Tuple[MergeConflict, ...]:
-        normalized_latest = normalize_config(deepcopy(dict(latest)))
+        normalized_latest = normalize_config(latest)
         result = three_way_merge(self.baseline, self.values, normalized_latest)
         self.baseline = normalized_latest
         self.values = normalize_config(result.values)

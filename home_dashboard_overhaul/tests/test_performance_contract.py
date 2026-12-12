@@ -40,7 +40,7 @@ class PerformanceContractTests(unittest.TestCase):
             finally:
                 connection.close()
 
-        self.assertLessEqual(db.query_count, 7)
+        self.assertLessEqual(db.query_count, 4)
         self.assertTrue(facts.long_term.is_available)
         self.assertTrue(all(not day.browse_target.card_ids for day in facts.days.values()))
 

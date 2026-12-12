@@ -38,10 +38,10 @@ class CanonicalUiReleaseQaContractTests(unittest.TestCase):
 
     def test_manifest_is_the_authoritative_1_8_7_schema_eight_contract(self) -> None:
         self.assertEqual(self.manifest["schema_version"], 8)
-        self.assertEqual(self.manifest["release"], "1.9.2")
+        self.assertEqual(self.manifest["release"], "1.10.0")
         self.assertEqual(
             self.manifest["contract"],
-            "corrected-native-settings-and-production-dashboard-release-ui-2026-08-26",
+            "responsive-dashboard-native-settings-2026-12-11",
         )
         self.assertEqual(
             self.manifest["dashboard_order"],
@@ -55,54 +55,23 @@ class CanonicalUiReleaseQaContractTests(unittest.TestCase):
         self.assertEqual(settings["maximum_inner_width"], 1264)
         self.assertEqual(settings["maximum_page_width"], 1080)
         self.assertEqual(settings["maximum_about_width"], 1080)
-        self.assertEqual(settings["rail_width"], 184)
-        self.assertEqual(settings["fixed_header_height"], 72)
-        self.assertEqual(settings["fixed_footer_height"], 56)
+        self.assertEqual(settings["rail_width"], 224)
+        self.assertEqual(settings["fixed_header_height"], 104)
+        self.assertEqual(settings["fixed_footer_height"], 72)
         self.assertEqual(settings["compact_navigation_threshold"], 860)
         self.assertEqual(settings["embedded_web_content"], "none")
         self.assertEqual(settings["window_lifecycle"], "parented-standard-dialog-exec")
         self.assertEqual(settings["page_switching"], "native-stacked-widget-only-no-render-timer")
         dashboard = self.manifest["dashboard_architecture"]
-        self.assertEqual(
-            dashboard["width_rule"], "1200px"
-        )
         self.assertEqual(dashboard["maximum_width"], 1200)
-        self.assertEqual(dashboard["minimum_side_margin"], 16)
-        self.assertEqual(dashboard["top_spacing"], 30)
-        self.assertEqual(dashboard["rendered_deck_gap_range"], [28, 30])
-        self.assertEqual(dashboard["desktop_calendar_width_target"], 748)
-        self.assertEqual(dashboard["desktop_column_gap"], 16)
-        self.assertEqual(dashboard["desktop_rail_width"], 436)
-        self.assertEqual(dashboard["horizontal_scroll_owner"], "document")
-        self.assertEqual(dashboard["fixed_metric_columns"], 2)
-        self.assertEqual(dashboard["rail_gap"], 12)
-        self.assertEqual(dashboard["summary_grid_minimum_height"], 432)
-        self.assertEqual(dashboard["summary_grid_shape"], [2, 2])
-        self.assertEqual(dashboard["summary_grid_gap"], 12)
-        self.assertEqual(dashboard["summary_card_minimum_width"], 212)
-        self.assertEqual(dashboard["summary_card_padding"], [15, 15, 15])
-        self.assertEqual(dashboard["metric_column_gap"], 6)
-        self.assertEqual(dashboard["metric_minimum_visible_gap"], 6)
-        self.assertEqual(dashboard["month_calendar_minimum_height"], 0)
-        self.assertEqual(dashboard["bible_card_minimum_height"], 0)
         self.assertEqual(
-            dashboard["month_calendar_to_bible_bottom_tolerance"], None
+            dashboard["desktop_calendar_width_target"] + dashboard["desktop_column_gap"]
+            + dashboard["desktop_rail_width"], dashboard["maximum_width"]
         )
-        self.assertEqual(dashboard["year_calendar_minimum_height"], 0)
-        self.assertEqual(
-            dashboard["year_calendar_to_summary_grid_bottom_tolerance"], None
-        )
-        self.assertEqual(dashboard["month_cell_height_range"], [38, 44])
         self.assertEqual(dashboard["month_rows"], 6)
-        self.assertEqual(dashboard["year_weeks"], 53)
-        self.assertEqual(dashboard["year_weekday_column"], 28)
-        self.assertEqual(dashboard["year_cell_range"], [9, 10])
         self.assertEqual(dashboard["year_wide_cell_size"], 10)
-        self.assertEqual(dashboard["year_gap"], 2)
-        self.assertEqual(dashboard["year_heatmap_width_percent_range"], [85, 90])
-        self.assertEqual(dashboard["year_cell_sizing"], "fixed-shell-square")
-        self.assertEqual(dashboard["year_minimum_width_floor"], "none")
-        self.assertIs(dashboard["year_internal_horizontal_scrolling"], False)
+        self.assertEqual(dashboard["summary_grid_shape"], [1, 2])
+        self.assertEqual(dashboard["horizontal_scroll_owner"], "calendar-if-needed")
 
     def test_settings_authorities_share_the_implemented_v4_geometry(self) -> None:
         architecture = self.manifest["settings_architecture"]
@@ -147,7 +116,7 @@ class CanonicalUiReleaseQaContractTests(unittest.TestCase):
             item["id"]: item["requirement"]
             for item in self.manifest["acceptance_criteria"]
         }
-        self.assertIn("fixed 56 px footer", criteria["SET-ONE-TREE"])
+        self.assertIn("fixed 72 px footer", criteria["SET-ONE-TREE"])
         for marker in (
             "1080x760 logical px",
             "860x640 normal minimum",
@@ -173,11 +142,11 @@ class CanonicalUiReleaseQaContractTests(unittest.TestCase):
     def test_preview_and_visible_metric_contracts_cannot_drift(self) -> None:
         self.assertEqual(
             self.settings_contract["rendered_previews"],
-            "compact five-step calendar palette ramp and live Bible appearance preview only; no embedded dashboard preview",
+            "six-level calendar ramps, forecast example and live verse preview in native Qt",
         )
         self.assertEqual(
             self.manifest["persistence_contract"]["settings_preview"],
-            "compact five-step calendar palette ramp and live Bible appearance preview only; no embedded dashboard preview",
+            "six-level calendar ramps, forecast example and live verse preview in native Qt",
         )
         prohibited = set(self.registry["prohibited_fixture_kinds"])
         self.assertNotIn("settings-fixed-footer", prohibited)
@@ -216,7 +185,7 @@ class CanonicalUiReleaseQaContractTests(unittest.TestCase):
             if item["id"] == "STAT-RETENTION"
         )["requirement"]
         self.assertIn(
-            "Last 7 Days orders Cards studied, Avg cards/day, Retention, New cards studied, and Time spent",
+            "Last 7 Days orders Cards studied, Avg cards/day, Retention, New cards, and Time spent",
             retention,
         )
         self.assertIn("Avg cards/day equal to Cards studied divided by seven", retention)
@@ -224,81 +193,29 @@ class CanonicalUiReleaseQaContractTests(unittest.TestCase):
         self.assertEqual(
             self.matrix["statistics_quality_assertions"],
             [
-                "exact-requested-row-order-in-all-four-statistics-cards",
+                "progress-and-session-followed-by-week-and-lifetime",
                 "initial-cards-due-matches-the-progress-denominator",
                 "fixed-seven-period-average-cards-per-day-rounded-half-up",
                 "no-visible-again-rate-cards-completed-or-study-days",
                 "initial-live-refresh-fixed-layout-and-restart-parity",
-                "equal-2x2-card-geometry-with-12px-gaps",
-                "right-aligned-single-line-values-with-at-least-8px-label-separation",
-                "long-statistics-values-fit-without-wrap-clip-overlap-ellipsis-or-font-reduction",
+                "full-width-progress-and-paired-history-with-12px-gaps",
+                "right-aligned-summary-values-with-6px-minimum-gap",
+                "long-statistics-values-wrap-between-label-and-value-without-clipping",
             ],
         )
-        self.assertEqual(
-            self.matrix["dashboard_layout_contract"],
-            {
-                "root_width_rule": "1200px",
-                "rendered_deck_gap_range": [28, 30],
-                "addon_top_margin_target": 30,
-                "desktop_columns": ["minmax(0, 1fr)", "436px"],
-                "desktop_column_gap": 16,
-                "rail_gap": 12,
-                "summary_grid_minimum_height": 432,
-                "summary_grid_shape": [2, 2],
-                "summary_card_minimum_width": 212,
-                "summary_card_padding": [15, 15, 15],
-                "metric_column_gap": 6,
-                "metric_minimum_visible_gap": 6,
-                "horizontal_scroll_owner": "document",
-                "fixed_metric_columns": 2,
-                "month_bottom_alignment": {
-                    "calendar_to_bible_tolerance": None
-                },
-                "year_bottom_alignment": {
-                    "calendar_to_summary_grid_tolerance": None
-                },
-                "year_heatmap": {
-                    "wide_cell_size": 10,
-                    "gap": 2,
-                    "usable_width_percent_range": [85, 90],
-                    "sizing": "fixed-shell-square",
-                    "minimum_width_floor": "none",
-                    "internal_horizontal_scrolling": False,
-                },
-            },
-        )
-        self.assertEqual(
-            [
-                (case["id"], case.get("root_width"), case["layout"])
-                for case in self.matrix["statistics_accuracy_cases"]
-            ],
-            [
-                ("PROD-STATS-WIDE-MONTH", 1200, "fixed-2x2"),
-                ("PROD-STATS-WIDE-YEAR", 1200, "fixed-2x2"),
-                ("PROD-STATS-INTERMEDIATE", 1200, "fixed-2x2"),
-                ("PROD-STATS-NARROW", 1200, "fixed-2x2"),
-            ],
-        )
-        self.assertEqual(
-            [(case["viewport_width"], case["root_width"], case["layout"])
-             for case in self.matrix["fixed_viewport_cases"]],
-            [(1440, 1200, "fixed-2x2"), (1191, 1200, "fixed-2x2"), (620, 1200, "fixed-2x2")],
-        )
-        self.assertEqual(
-            self.matrix["dashboard_quality_assertions"],
-            [
-                "centered-1200px-shell-with-16px-minimum-side-insets",
-                "single-owner-28-to-30px-rendered-deck-gap",
-                "aligned-calendar-and-top-summary-card-edges",
-                "month-and-year-shared-split-footer-with-verse-and-separated-event",
-                "year-footer-content-height-with-embedded-verse-and-metrics-only-rail",
-                "year-heatmap-at-least-85-percent-wide-with-square-complete-cells",
-                "document-horizontal-scroll-without-component-overflow",
-                "no-internal-dashboard-scrollbars",
-                "month-year-switch-preserves-horizontal-shell-and-rail-geometry",
-                "native-deck-area-and-bottom-actions-unobstructed",
-            ],
-        )
+        layout = self.matrix["dashboard_layout_contract"]
+        architecture = self.manifest["dashboard_architecture"]
+        for field in (
+            "horizontal_scroll_owner", "rendered_deck_gap_range", "desktop_column_gap",
+            "rail_gap", "summary_grid_shape", "summary_grid_minimum_height",
+            "summary_card_padding", "metric_column_gap",
+        ):
+            self.assertEqual(layout[field], architecture[field])
+        for case in self.matrix["fixed_viewport_cases"]:
+            width = min(architecture["maximum_width"], case["viewport_width"] - 2 * architecture["minimum_side_margin"])
+            self.assertEqual(case["root_width"], width)
+        self.assertEqual({case["layout"] for case in self.matrix["statistics_accuracy_cases"]},
+                         {"progress-and-summary", "stacked"})
 
         for source, expected_markers in (
             (

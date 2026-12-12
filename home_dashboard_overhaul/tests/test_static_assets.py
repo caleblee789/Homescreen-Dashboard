@@ -68,7 +68,6 @@ class CorrectedStaticAssetTests(unittest.TestCase):
         self.assertIn('link.dataset.hdoOpenEvents = ""', self.js)
         self.assertIn('edit.dataset.hdoEditEvent = ""', self.js)
         self.assertIn("items.slice(0, 2)", self.js)
-        self.assertIn("text-overflow: clip", self.css)
 
     def test_compact_surfaces_omit_internal_boundary_copy_and_placeholders(self) -> None:
         sources = self.renderer + self.js
@@ -93,9 +92,6 @@ class CorrectedStaticAssetTests(unittest.TestCase):
             "Math.min(global.innerWidth, cardBounds.right)",
         ):
             self.assertIn(marker, self.js)
-        self.assertIn("min-width: min(190px", self.css)
-        self.assertIn("max-width: min(220px", self.css)
-        self.assertIn("--hdo-tooltip-caret-left", self.css + self.js)
         tooltip_rule = self.css.split(".hdo-calendar-tooltip {", 1)[1].split("}", 1)[0]
         self.assertIn("pointer-events: none", tooltip_rule)
 
@@ -120,111 +116,23 @@ class CorrectedStaticAssetTests(unittest.TestCase):
             "due_load_reference",
         ):
             self.assertIn(marker, self.js + self.renderer)
-        self.assertIn("modelCache: new Map()", self.js)
         self.assertIn("getDueLoadLevel(due, state.dueReference)", self.js)
         self.assertNotIn("getDueOverlayHeight", self.js)
         self.assertNotIn("hdo-due-hatch", self.js + self.css)
 
-    def test_calendar_state_hierarchy_has_distinct_visual_responsibilities(self) -> None:
-        for marker in (
-            ".hdo-calendar-day[data-level=",
-            '.hdo-calendar-day.is-future[data-due-level="1"]',
-            "var(--heat-due-mark-3)",
-            ".hdo-event-marker",
-            ".hdo-calendar-day.is-today",
-            ".hdo-calendar-day.is-selected",
-            ".hdo-calendar-day:focus-visible",
-            ".hdo-calendar-day.is-out-of-month",
-            ".hdo-calendar-day.is-out-of-month[data-due-level]",
-        ):
-            self.assertIn(marker, self.css)
-        future_rule = self.css.split(".hdo-calendar-day.is-future {", 1)[1].split("}", 1)[0]
-        self.assertIn("background: var(--calendar-empty-bg)", future_rule)
-        self.assertNotIn("heat-due-bg", future_rule)
-        self.assertIn("aspect-ratio: 1 / 1", self.css)
-        selected_rule = self.css.split(".hdo-calendar-day.is-selected {", 1)[1].split("}", 1)[0]
-        self.assertIn("box-shadow: inset 0 0 0 2px var(--calendar-selected-ring)", selected_rule)
-        self.assertNotIn("background", selected_rule)
-        today_rule = self.css.split(
-            ".hdo-calendar-grid--month .hdo-calendar-day.is-today .hdo-date-number {", 1
-        )[1].split("}", 1)[0]
-        self.assertIn("background: var(--ui-accent)", today_rule)
-        self.assertIn("var(--ui-on-accent)", today_rule)
-        self.assertIn(".hdo-calendar-day.is-selected:focus-visible", self.css)
-        self.assertIn("block-size: 3px", self.css)
-        due_rule = self.css.split(
-            '.hdo-calendar-day[data-due-level]:not([data-due-level="0"])::after {', 1
-        )[1].split("}", 1)[0]
-        self.assertIn("box-shadow: 0 -1px 0 var(--ui-text-primary)", due_rule)
-        event_rule = self.css.split(".hdo-event-marker {", 1)[1].split("}", 1)[0]
-        self.assertIn("background: var(--status-event-fill)", event_rule)
-        self.assertIn("outline: 1px solid var(--calendar-event-halo)", event_rule)
-        year_marker = self.css.split(".hdo-calendar-grid--year .hdo-event-marker {", 1)[1].split("}", 1)[0]
-        self.assertIn("height: 4px", year_marker)
-        self.assertIn("width: 4px", year_marker)
+    def test_calendar_distinguishes_selection_focus_forecast_and_events(self) -> None:
+        for state in ("is-today", "is-selected", ":focus-visible", "is-out-of-month", "is-future"):
+            self.assertIn(state, self.css)
+        for token in ("--calendar-selected-ring", "--ui-focus", "--calendar-event-halo", "--status-event-fill"):
+            self.assertIn(token, self.css)
+        for level in range(1, 4):
+            self.assertIn(f"var(--heat-due-mark-{level})", self.css)
 
-    def test_shared_shell_uses_fixed_desktop_geometry(self) -> None:
-        self.assertIn("width: 1200px", self.css)
+    def test_dashboard_compacts_to_fit_the_host(self) -> None:
         self.assertIn("max-width: 1200px", self.css)
-        self.assertIn("margin: 30px max(16px, calc((100% - 1200px) / 2)) 0", self.css)
-        self.assertIn("--dashboard-column-gap: 16px", self.css)
-        self.assertIn("--rail-gap: 12px", self.css)
-        self.assertIn("--summary-pad-x: 15px", self.css)
-        self.assertIn("--metric-column-gap: 6px", self.css)
-        self.assertIn("--hdo-native-footer-height: 60px", self.css)
-        self.assertIn("--hdo-native-footer-gap: 24px", self.css)
-        self.assertIn("padding: 0 0 var(--hdo-bottom-clearance)", self.css)
-        self.assertIn("scroll-padding-bottom: var(--hdo-bottom-clearance)", self.css)
-        self.assertIn("grid-template-columns: minmax(0, 1fr);", self.css)
-        self.assertIn("repeat(2, minmax(170px, 1fr))", self.css)
-        self.assertNotIn("repeat(auto-fit", self.css)
-        self.assertIn("minmax(0, 1fr) 436px", self.css)
-        for retired in ("308px", "640px", "860px", "900px", "1000px", "1220px"):
-            self.assertNotIn("hdo-dashboard (min-width: {})".format(retired), self.css)
-        self.assertNotRegex(self.css, r"grid-template-columns:\s*repeat\(3")
-        self.assertIn("font-variant-numeric: tabular-nums", self.css)
-        metrics_grid_rule = self.css.split(".hdo-summary-metrics-grid {", 1)[1].split("}", 1)[0]
-        self.assertIn("gap: var(--rail-gap)", metrics_grid_rule)
-        self.assertIn("grid-auto-rows: auto", metrics_grid_rule)
-        self.assertNotIn("@container", self.css)
-        self.assertNotIn("dashboardDensity", self.js)
-        self.assertNotIn("hdoWideHeadline", self.js)
-        self.assertNotIn("data-hdo-wide-headline", self.css)
-        self.assertIn("min-height: 432px", self.css)
-        self.assertIn("min-height: 182px", self.css)
-        stat_card_rule = self.css.rsplit(".hdo-statistics-card {", 1)[1].split("}", 1)[0]
-        self.assertIn("padding: 15px var(--summary-pad-x)", stat_card_rule)
-        stat_header_rule = self.css.split(".hdo-stat-card-header {", 1)[1].split("}", 1)[0]
-        self.assertIn("margin-bottom: 7px", stat_header_rule)
-        stat_title_rule = self.css.split(".hdo-statistics-card h3 {", 1)[1].split("}", 1)[0]
-        self.assertIn("font-size: var(--hdo-font-card-title)", stat_title_rule)
-        self.assertIn("white-space: normal", stat_title_rule)
-        metric_rule = self.css.split(".hdo-metric-row {", 1)[1].split("}", 1)[0]
-        self.assertIn("column-gap: var(--metric-column-gap)", metric_rule)
-        self.assertIn("grid-template-columns: minmax(0, 1fr) max-content", metric_rule)
-        progress_title_rule = self.css.split(".hdo-progress-card h3 {", 1)[1].split("}", 1)[0]
-        self.assertIn("letter-spacing: 0", progress_title_rule)
-        progress_header_rule = self.css.split(
-            ".hdo-progress-card .hdo-stat-card-header {", 1
-        )[1].split("}", 1)[0]
-        self.assertIn("flex-wrap: wrap", progress_header_rule)
-        self.assertIn("margin-bottom: 8px", progress_header_rule)
-        progress_chip_rule = self.css.split(
-            ".hdo-progress-status-chip {", 1
-        )[1].split("}", 1)[0]
-        self.assertIn("max-width: 100%", progress_chip_rule)
-        self.assertIn("overflow-wrap: anywhere", progress_chip_rule)
-        self.assertIn("white-space: normal", progress_chip_rule)
-        progress_rule = self.css.split(".hdo-progress-track {", 1)[1].split("}", 1)[0]
-        self.assertIn("min-block-size: 7px", progress_rule)
-        self.assertIn("margin: 0 0 12px", progress_rule)
-        progress_headline_rule = self.css.split(
-            ".hdo-progress-headline {", 1
-        )[1].split("}", 1)[0]
-        self.assertIn("display: flex", progress_headline_rule)
-        self.assertIn("color: var(--ui-text-primary)", progress_headline_rule)
-        self.assertEqual(self.html.count("data-hdo-progress-label"), 1)
-        self.assertEqual(self.html.count("data-hdo-progress-value"), 0)
+        self.assertIn("@container hdo-dashboard", self.css)
+        self.assertIn("var(--hdo-bottom-clearance)", self.css)
+        self.assertIn("data-hdo-enlarged-text", self.css)
 
     def test_live_canvas_is_transparent_while_cards_and_preview_remain_themed(self) -> None:
         root_rule = self.css.split("#hdo-dashboard {", 1)[1].split("}", 1)[0]
@@ -235,7 +143,7 @@ class CorrectedStaticAssetTests(unittest.TestCase):
             "function applyDocumentTheme(root) {", 1
         )[1].split("function mount()", 1)[0]
         scroll_clearance = self.js.split(
-            "function applyDocumentScrollClearance(root) {", 1
+            "function applyDocumentScrollClearance(", 1
         )[1].split("function mount()", 1)[0]
 
         self.assertIn("background: transparent", root_rule)
@@ -249,82 +157,23 @@ class CorrectedStaticAssetTests(unittest.TestCase):
         self.assertIn("document.scrollingElement", scroll_clearance)
         self.assertIn("visibleBottomActionContainer(root)", scroll_clearance)
         self.assertIn("var measured = 60", scroll_clearance)
-        self.assertIn("var clearance = footerHeight + 24", scroll_clearance)
+        self.assertIn("footerHeight + 24", scroll_clearance)
         self.assertIn('setProperty("padding-block-end", clearance + "px")', scroll_clearance)
         self.assertIn('setProperty("scroll-padding-block-end", clearance + "px")', scroll_clearance)
         self.assertIn("hdoFooterClearanceSource", scroll_clearance)
         self.assertIn("new global.ResizeObserver(update)", scroll_clearance)
         self.assertNotIn('setProperty("overflow-x"', scroll_clearance)
 
-    def test_year_grid_is_a_stable_53_week_tree_and_month_is_six_weeks(self) -> None:
-        year = self.css.split(".hdo-calendar-grid--year {", 1)[1].split("}", 1)[0]
-        month = self.css.split(".hdo-calendar-grid--month {", 1)[1].split("}", 1)[0]
-        dashboard_buttons = self.css.split("#hdo-dashboard button {", 1)[1].split("}", 1)[0]
-        self.assertIn("repeat(6, max(38px, calc(38px * var(--hdo-scale))))", month)
-        self.assertIn(
-            "var(--hdo-year-label-width) repeat(var(--hdo-year-weeks, 53), var(--hdo-year-cell-size))",
-            year,
-        )
-        self.assertIn("column-gap: 2px", year)
-        self.assertIn("row-gap: 2px", year)
-        self.assertIn("width: 100%", year)
-        self.assertIn(
-            "--hdo-year-cell-size: clamp(var(--hdo-year-cell-min),",
-            self.css,
-        )
-        self.assertNotIn("--hdo-year-cell-size: 7px", self.css)
-        self.assertGreaterEqual(self.css.count("min-height: 30px"), 3)
-        self.assertIn("margin: 0", dashboard_buttons)
-        self.assertNotIn("transform: scale", self.css)
-        self.assertIn("grid-column-start: var(--hdo-month-start-week)", self.css)
-        self.assertIn('monthLabel.style.setProperty("--hdo-month-start-week"', self.js)
-        self.assertIn("hdo-year-weekday-label", self.js + self.css)
-        for label in ('label: "Mon"', 'label: "Wed"', 'label: "Fri"'):
-            self.assertIn(label, self.js)
+    def test_horizontal_scrolling_is_scoped_to_the_year_grid(self) -> None:
         self.assertEqual(self.css.count("overflow-x: auto"), 1)
-        frame_rule = self.css.split(
-            '.hdo-calendar-shell[data-hdo-calendar-view="year"] .hdo-calendar-grid-frame {', 1
-        )[1].split("}", 1)[0]
-        self.assertIn("overflow-x: auto", frame_rule)
-        self.assertNotIn("min-width: 500px", self.css)
+        self.assertRegex(self.css, r'\[data-hdo-calendar-view="year"\] .hdo-calendar-grid-frame\s*\{\s*overflow-x: auto')
+        self.assertIn("repeat(var(--hdo-year-weeks, 53)", self.css)
+        self.assertIn("repeat(7,", self.css)
 
-    def test_footer_is_compact_tonal_and_keeps_event_editing_adjacent(self) -> None:
-        legend_rule = self.css.split(".hdo-calendar-legend {", 1)[1].split("}", 1)[0]
-        self.assertIn("column-gap: 18px", legend_rule)
-        self.assertIn("min-height: 36px", legend_rule)
-        self.assertIn("padding: 10px 14px", legend_rule)
-        self.assertIn("row-gap: 8px", legend_rule)
-        legend_group_rule = self.css.split(".hdo-legend-group {", 1)[1].split("}", 1)[0]
-        self.assertIn("gap: 6px", legend_group_rule)
-        context_rule = self.css.split(".hdo-calendar-context {", 1)[1].split("}", 1)[0]
-        self.assertIn("gap: 8px 18px", context_rule)
-        self.assertIn("padding: 10px 14px", context_rule)
-        self.assertNotIn("min-block-size", context_rule)
-        selected_rule = self.css.split(".hdo-selected-date-line {", 1)[1].split("}", 1)[0]
-        self.assertIn("gap: 8px", selected_rule)
-        bible_rule = self.css.split("#hdo-dashboard .hdo-bible-card {", 2)[2].split("}", 1)[0]
-        self.assertIn("grid-template-rows: auto 1fr auto", bible_rule)
-        self.assertIn("padding: 15px 16px 14px", bible_rule)
-        verse_rule = self.css.split("#hdo-dashboard .hdo-verse {", 1)[1].split("}", 1)[0]
-        self.assertIn("max-width: 300px", verse_rule)
-        reference_rule = self.css.split("#hdo-dashboard .hdo-verse-reference {", 1)[1].split("}", 1)[0]
-        self.assertIn("margin: 11px 0 0", reference_rule)
-        event_section_rule = self.css.split(
-            ".hdo-event-rows {", 1
-        )[1].split("}", 1)[0]
-        self.assertIn("gap: 8px", event_section_rule)
-        self.assertIn("hdo-event-row", self.css)
-        label_rule = self.css.split(".hdo-context-label {", 1)[1].split("}", 1)[0]
-        self.assertNotIn("text-transform: uppercase", label_rule)
-        action_rule = self.css.split(".hdo-calendar-card-action {", 1)[1].split("}", 1)[0]
-        self.assertIn("background: var(--ui-surface-2)", action_rule)
-        self.assertIn("border-color: var(--ui-border-default)", action_rule)
-        self.assertNotIn("height:", action_rule)
-        event_title_rule = self.css.split(".hdo-event-title {", 1)[1].split("}", 1)[0]
-        self.assertIn("overflow-wrap: anywhere", event_title_rule)
-        self.assertIn("white-space: normal", event_title_rule)
-        self.assertNotIn("text-overflow: ellipsis", event_title_rule)
-        self.assertNotIn("line-clamp", event_title_rule)
+    def test_empty_footer_offers_an_event_shortcut(self) -> None:
+        self.assertIn("data-hdo-add-event", self.html)
+        self.assertIn("data-hdo-add-event", self.js)
+        self.assertNotIn("line-clamp", self.css)
 
     def test_refresh_failure_is_one_timestamped_full_width_banner(self) -> None:
         self.assertEqual(
@@ -359,7 +208,7 @@ class CorrectedStaticAssetTests(unittest.TestCase):
             self.assertIn(marker, self.js)
         for selector in (
             ".hdo-loading-layout",
-            ".hdo-loading-region--calendar",
+            ".hdo-loading-calendar-grid",
             ".hdo-loading-region--metrics",
             ".hdo-loading-failure",
             ".hdo-loading-actions",

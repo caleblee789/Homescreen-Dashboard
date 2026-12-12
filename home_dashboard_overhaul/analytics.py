@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date, datetime, timedelta
+import json
 import math
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from .models import (
     AvailabilityReason,
@@ -107,13 +108,7 @@ def calculate_long_term(rows: Iterable[Sequence[object]], today: date) -> LongTe
         else:
             run = 1
     latest = active_dates[-1]
-    current_streak = 0
-    if latest in {today, today - timedelta(days=1)}:
-        current_streak = 1
-        cursor = latest
-        while cursor - timedelta(days=1) in counts:
-            current_streak += 1
-            cursor -= timedelta(days=1)
+    current_streak = run if latest in {today, today - timedelta(days=1)} else 0
     span = max(1, (today - active_dates[0]).days + 1)
     if exact_retention_available:
         retention = RateMetric.from_counts(
@@ -218,20 +213,6 @@ def _scheduler_day_bounds_ms(col: Any, study_date: date) -> Tuple[int, int]:
     return (upper - SECONDS_PER_DAY) * 1000, upper * 1000
 
 
-def _scheduler_day_index_expression(alias: str = "r") -> str:
-    """Return the scheduler-day offset for records strictly before rollover.
-
-    Counting whole elapsed periods back from ``cutoff - 1`` keeps the lower
-    bound of the active ``[cutoff - 86_400, cutoff)`` period in day zero.
-    This also avoids SQLite's toward-zero division assigning exact negative
-    boundaries to the preceding day.
-    """
-    return "-CAST((? - 1 - ({0}.id / 1000)) / {1} AS INTEGER)".format(
-        alias,
-        SECONDS_PER_DAY,
-    )
-
-
 def _excluded_deck_ids(col: Any, configured: Sequence[int]) -> Set[int]:
     result = {int(deck_id) for deck_id in configured if int(deck_id) > 0}
     children = getattr(getattr(col, "decks", None), "children", None)
@@ -280,42 +261,6 @@ def _deck_scope_condition(
         ),
         list(scope.excluded_deck_ids) + list(scope.excluded_deck_ids),
     )
-
-
-def _consistency_history_query(
-    col: Any,
-    scope: Optional[FilterScope] = None,
-) -> List[Tuple[str, int]]:
-    """Count scoped valid answers by scheduler date for Consistency."""
-    resolved = scope or FilterScope()
-    cutoff = int(col.sched.day_cutoff)
-    scheduling_date = scheduling_today(cutoff)
-    day_expr = _scheduler_day_index_expression()
-    conditions, args = _history_filter_conditions(resolved)
-    lower = _scope_history_lower_bound(col, resolved)
-    if lower is not None:
-        conditions.append("r.id >= ?")
-        args.append(lower)
-    conditions.append("r.id < ?")
-    args.append(cutoff * 1000)
-    rows = _safe_all(
-        col.db,
-        "SELECT {day} AS day_index, count(*) FROM revlog r {join} "
-        "WHERE {where} GROUP BY day_index ORDER BY day_index".format(
-            day=day_expr,
-            join="JOIN cards c ON c.id = r.cid" if _history_join(resolved) else "",
-            where=" AND ".join(conditions),
-        ),
-        cutoff,
-        *args,
-    )
-    return [
-        (
-            (scheduling_date + timedelta(days=int(row[0] or 0))).isoformat(),
-            max(0, int(row[1] or 0)),
-        )
-        for row in rows if len(row) >= 2
-    ]
 
 
 def browse_target_for_day(
@@ -371,25 +316,16 @@ def _history_filter_conditions(
     return conditions, args
 
 
-def _scope_history_lower_bound(col: Any, scope: FilterScope) -> Optional[int]:
-    if not scope.ignore_before:
-        return None
-    try:
-        start = date.fromisoformat(scope.ignore_before)
-    except ValueError:
-        return None
-    return _scheduler_day_bounds_ms(col, start)[0]
-
-
 def _history_conditions_for_day(
     col: Any,
     scope: FilterScope,
     study_date: date,
 ) -> Tuple[List[str], List[object]]:
-    cutoff = int(col.sched.day_cutoff)
-    offset = (study_date - scheduling_today(cutoff)).days
-    conditions = ["{} = ?".format(_scheduler_day_index_expression()), "r.id < ?"]
-    args: List[object] = [cutoff, offset, cutoff * 1000]
+    lower, upper = _scheduler_day_bounds_ms(col, study_date)
+    # revlog.id is the indexed review timestamp in milliseconds. Keep it on
+    # its own side of the predicate so date actions seek directly to one day.
+    conditions = ["r.id >= ?", "r.id < ?"]
+    args: List[object] = [lower, upper]
     filtered, filter_args = _history_filter_conditions(scope)
     conditions.extend(filtered)
     args.extend(filter_args)
@@ -419,61 +355,78 @@ def _retention_eligible_condition(alias: str = "r") -> str:
     ).format(alias)
 
 
+class _HistoryDay(NamedTuple):
+    date: str
+    answers: int
+    new_cards: int
+    again: int
+    passed: int
+    failed: int
+    millis: int
+    new_answers: int
+    new_millis: int
+
+
 def _history_facts_query(
     col: Any,
     config: Mapping[str, Any],
     today: date,
     visible: bool,
     scope: Optional[FilterScope] = None,
-) -> List[Tuple[str, int, int, int, int, int, Tuple[int, ...], int]]:
+) -> List[_HistoryDay]:
+    """Aggregate disjoint scheduler-day ranges using the revlog primary key.
+
+    Grouping by a function of id makes SQLite sort every review. Seeking to
+    each half-open day window instead needs temporary space for only one
+    day's distinct new cards. The scalar subquery returns its eight counters
+    together so each range is scanned once, including both ETA inputs.
+    """
     resolved = scope or resolve_filter_scope(col, config)
     conditions, args = _history_filter_conditions(resolved)
     start = history_start_date(config, today, visible)
-    if start:
-        conditions.append("r.id >= ?")
-        args.append(_scheduler_day_bounds_ms(col, start)[0])
-    cutoff = int(col.sched.day_cutoff)
-    conditions.append("r.id < ?")
-    args.append(cutoff * 1000)
-    day_expr = _scheduler_day_index_expression()
-    new_card_condition = _new_card_condition(
-        "r",
-        resolved.include_rescheduled_new_cards,
-    )
-    # Exact card IDs are intentionally excluded from the canonical refresh.
-    # Materializing every reviewed ID with group_concat made initial load scale
-    # with the number of answers instead of the number of calendar days.  The
-    # native Browser target is resolved for one selected day on demand.
-    sql = (
-        "SELECT {day} AS day_index, count(*), "
-        "count(DISTINCT CASE WHEN {new_cards} THEN r.cid END), "
-        "coalesce(sum(CASE WHEN r.ease = 1 THEN 1 ELSE 0 END), 0), "
-        "coalesce(sum(CASE WHEN {retention} AND r.ease != 1 THEN 1 ELSE 0 END), 0), "
-        "coalesce(sum(CASE WHEN {retention} AND r.ease = 1 THEN 1 ELSE 0 END), 0), "
-        "coalesce(sum(r.time), 0) "
-        "FROM revlog r {join} {where} GROUP BY day_index ORDER BY day_index"
-    ).format(
-        day=day_expr,
-        new_cards=new_card_condition,
-        retention=_retention_eligible_condition(),
-        join="JOIN cards c ON c.id = r.cid" if _history_join(resolved) else "",
-        where="WHERE " + " AND ".join(conditions) if conditions else "",
-    )
-    output: List[Tuple[str, int, int, int, int, int, Tuple[int, ...]]] = []
-    for row in _safe_all(col.db, sql, cutoff, *args):
-        if not row:
-            continue
-        output.append((
-            (today + timedelta(days=int(row[0] or 0))).isoformat(),
-            max(0, int(row[1] or 0)) if len(row) > 1 else 0,
-            max(0, int(row[2] or 0)) if len(row) > 2 else 0,
-            max(0, int(row[3] or 0)) if len(row) > 3 else 0,
-            max(0, int(row[4] or 0)) if len(row) > 4 else 0,
-            max(0, int(row[5] or 0)) if len(row) > 5 else 0,
-            (),
-            max(0, int(row[6] or 0)) if len(row) > 6 else 0,
-        ))
-    return output
+    if start and start > today:
+        return []
+    lower = _scheduler_day_bounds_ms(col, start)[0] if start else 0
+    new = _new_card_condition("r", resolved.include_rescheduled_new_cards)
+    eligible = _retention_eligible_condition()
+    join = "JOIN cards c ON c.id = r.cid" if _history_join(resolved) else ""
+    day_ms = SECONDS_PER_DAY * 1000
+    # Anki's DB proxy needs the statement to start with SELECT to preserve undo.
+    sql = f"""
+        SELECT day_index, (
+            SELECT json_array(
+                count(*),
+                count(DISTINCT r.cid) FILTER (WHERE {new}),
+                count(*) FILTER (WHERE r.ease = 1),
+                count(*) FILTER (WHERE {eligible} AND r.ease != 1),
+                count(*) FILTER (WHERE {eligible} AND r.ease = 1),
+                coalesce(sum(r.time), 0),
+                count(*) FILTER (WHERE {new}),
+                coalesce(sum(r.time) FILTER (WHERE {new}), 0)
+            )
+            FROM revlog r {join}
+            WHERE r.id >= days.end_ms - {day_ms} AND r.id < days.end_ms
+              AND {" AND ".join(conditions)}
+        ) AS counters
+        FROM (
+            WITH RECURSIVE ranges(day_index, end_ms) AS (
+                SELECT 0, ? * 1000
+                UNION ALL
+                SELECT day_index - 1, end_ms - {day_ms}
+                FROM ranges
+                WHERE end_ms - {day_ms} > (SELECT min(id) FROM revlog WHERE id >= ?)
+            )
+            SELECT day_index, end_ms FROM ranges
+        ) AS days
+        ORDER BY day_index
+    """.strip()
+    result = []
+    for index, counters in _safe_all(col.db, sql, *args, int(col.sched.day_cutoff), lower):
+        values = json.loads(counters)
+        if values[0]:
+            day = today + timedelta(days=int(index))
+            result.append(_HistoryDay(day.isoformat(), *(max(0, int(v)) for v in values)))
+    return result
 
 
 def _history_query(
@@ -484,13 +437,8 @@ def _history_query(
 ) -> List[Tuple[str, int, int]]:
     """Backward-compatible projection of the canonical history query."""
     return [
-        (iso_date, completed, new_cards)
-        for iso_date, completed, new_cards, _again_count, _passed, _failed, _card_ids, _time_millis in _history_facts_query(
-            col,
-            config,
-            today,
-            visible,
-        )
+        (row.date, row.answers, row.new_cards)
+        for row in _history_facts_query(col, config, today, visible)
     ]
 
 
@@ -525,109 +473,25 @@ def _history_day_counts(
     )
 
 
-def _history_period_aggregate(
-    col: Any,
-    scope: FilterScope,
-    days: int,
-) -> Tuple[int, int, int, int, int, int]:
-    """Aggregate one exact rollover-relative period without date-bucket loss."""
-    cutoff = int(col.sched.day_cutoff)
-    lower = pace_lower_bound(cutoff, days) * 1000
-    scoped_lower = _scope_history_lower_bound(col, scope)
-    if scoped_lower is not None:
-        lower = max(lower, scoped_lower)
-    conditions, args = _history_filter_conditions(scope)
-    conditions.extend(("r.id >= ?", "r.id < ?"))
-    args.extend((lower, cutoff * 1000))
-    new_card_condition = _new_card_condition(
-        "r",
-        scope.include_rescheduled_new_cards,
+def _due_source(col: Any, scope: FilterScope) -> Tuple[str, List[object]]:
+    """Share Anki's filtered-deck and timestamp rules across counts and clicks."""
+    effective_due = "CASE WHEN odid != 0 THEN odue ELSE due END"
+    raw_offset = (
+        f"CASE WHEN {effective_due} > 1000000000 "
+        f"THEN CAST(({effective_due} - ?) / {SECONDS_PER_DAY} AS INTEGER) "
+        f"ELSE {effective_due} - ? END"
     )
-    retention_condition = _retention_eligible_condition()
-    row = _safe_first(
-        col.db,
-        "SELECT count(*), "
-        "count(DISTINCT CASE WHEN {new_cards} THEN r.cid END), "
-        "coalesce(sum(CASE WHEN r.ease = 1 THEN 1 ELSE 0 END), 0), "
-        "coalesce(sum(CASE WHEN {retention} AND r.ease != 1 THEN 1 ELSE 0 END), 0), "
-        "coalesce(sum(CASE WHEN {retention} AND r.ease = 1 THEN 1 ELSE 0 END), 0), "
-        "coalesce(sum(r.time), 0) "
-        "FROM revlog r {join} WHERE {where}".format(
-            new_cards=new_card_condition,
-            retention=retention_condition,
-            join="JOIN cards c ON c.id = r.cid" if _history_join(scope) else "",
-            where=" AND ".join(conditions),
-        ),
-        *args,
-    )
-    return tuple(max(0, int(value or 0)) for value in row[:6])  # type: ignore[return-value]
-
-
-def _truncating_division(numerator: int, denominator: int) -> int:
-    """Return integer division truncated toward zero, matching Rust and SQLite."""
-    if denominator <= 0:
-        raise ValueError("denominator must be positive")
-    return numerator // denominator if numerator >= 0 else -((-numerator) // denominator)
-
-
-def _future_due_records(
-    col: Any,
-    scope: FilterScope,
-    max_offset: Optional[int] = None,
-    *,
-    include_card_ids: bool = True,
-) -> Dict[int, Tuple[int, Tuple[int, ...]]]:
-    """Mirror Anki 26.8.1's non-new, non-suspended future-due graph."""
     conditions = ["type != 0", "queue != -1"]
-    args: List[object] = []
+    args: List[object] = [int(col.sched.day_cutoff), int(getattr(col.sched, "today", 0))]
     deck_condition, deck_args = _deck_scope_condition(scope)
     if deck_condition:
         conditions.append(deck_condition)
         args.extend(deck_args)
-    rows = _safe_all(
-        col.db,
-        "SELECT id, type, queue, due, odue, odid FROM cards WHERE {}".format(
-            " AND ".join(conditions)
-        ),
-        *args,
+    return (
+        f"SELECT id, queue, {raw_offset} AS raw_offset FROM cards "
+        f"WHERE {' AND '.join(conditions)}",
+        args,
     )
-    scheduler_today = int(getattr(col.sched, "today", 0))
-    cutoff = int(col.sched.day_cutoff)
-    counts: Dict[int, int] = {}
-    ids: Dict[int, List[int]] = {}
-    for row in rows:
-        if len(row) < 6:
-            raise RuntimeError("future-due query returned an invalid row")
-        try:
-            card_id = int(row[0])
-            queue = int(row[2])
-            current_due = int(row[3])
-            original_due = int(row[4] or 0)
-            original_deck = int(row[5] or 0)
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise RuntimeError("future-due query returned invalid values") from exc
-        due = original_due if original_deck else current_due
-        if due > 1_000_000_000:
-            due_day = _truncating_division(due - cutoff, SECONDS_PER_DAY)
-        else:
-            due_day = due - scheduler_today
-        # Anki's graph includes future buried cards, but hides buried backlog
-        # and work due in the active scheduler day.
-        if due_day <= 0 and queue in (-2, -3):
-            continue
-        offset = max(0, due_day)
-        if max_offset is not None and offset > max(0, int(max_offset)):
-            continue
-        counts[offset] = counts.get(offset, 0) + 1
-        if include_card_ids:
-            ids.setdefault(offset, []).append(card_id)
-    return {
-        offset: (
-            count,
-            tuple(sorted(set(ids.get(offset, ())))) if include_card_ids else (),
-        )
-        for offset, count in counts.items()
-    }
 
 
 def _future_due_counts(
@@ -635,60 +499,32 @@ def _future_due_counts(
     scope: FilterScope,
     max_offset: int,
 ) -> Dict[int, int]:
-    """Aggregate the visible due horizon in SQLite without returning card rows."""
-
-    effective_due = "CASE WHEN odid != 0 THEN odue ELSE due END"
-    raw_offset = (
-        "CASE WHEN {due} > 1000000000 "
-        "THEN CAST(({due} - ?) / {seconds} AS INTEGER) "
-        "ELSE {due} - ? END"
-    ).format(due=effective_due, seconds=SECONDS_PER_DAY)
-    conditions = ["type != 0", "queue != -1"]
-    args: List[object] = [
-        int(col.sched.day_cutoff),
-        int(getattr(col.sched, "today", 0)),
-    ]
-    deck_condition, deck_args = _deck_scope_condition(scope)
-    if deck_condition:
-        conditions.append(deck_condition)
-        args.extend(deck_args)
-    args.append(max(0, int(max_offset)))
+    """Only transfer one aggregate per day, even with the forecast disabled."""
+    source, args = _due_source(col, scope)
     rows = _safe_all(
         col.db,
-        # Anki's DB proxy recognizes SELECT-prefixed statements as reads.
-        # A top-level WITH clears the collection's undo history even when the
-        # statement only reads, so keep this aggregation in a derived table.
-        "SELECT CASE WHEN raw_offset < 0 THEN 0 ELSE raw_offset END AS due_offset, "
-        "count(*) FROM ("
-        "SELECT queue, {raw_offset} AS raw_offset FROM cards WHERE {where}"
-        ") AS eligible_due "
-        "WHERE NOT (raw_offset <= 0 AND queue IN (-2, -3)) "
-        "AND (CASE WHEN raw_offset < 0 THEN 0 ELSE raw_offset END) <= ? "
-        "GROUP BY due_offset ORDER BY due_offset".format(
-            raw_offset=raw_offset,
-            where=" AND ".join(conditions),
-        ),
+        "SELECT max(0, raw_offset) AS due_offset, count(*) "
+        f"FROM ({source}) AS eligible_due "
+        "WHERE raw_offset <= ? AND NOT (raw_offset <= 0 AND queue IN (-2, -3)) "
+        "GROUP BY due_offset ORDER BY due_offset",
         *args,
+        max(0, int(max_offset)),
     )
-    return {
-        max(0, int(row[0] or 0)): max(0, int(row[1] or 0))
-        for row in rows
-        if len(row) >= 2
-    }
+    return {int(offset): int(count) for offset, count in rows}
 
 
 def _scheduled_due_details_for_day(
-    col: Any,
-    scope: FilterScope,
-    offset: int,
+    col: Any, scope: FilterScope, offset: int,
 ) -> Tuple[int, Tuple[int, ...]]:
-    resolved_offset = max(0, int(offset))
-    return _future_due_records(col, scope, resolved_offset).get(resolved_offset, (0, ()))
-
-
-def _scheduled_due_for_day(col: Any, scope: FilterScope, offset: int) -> int:
-    """Backward-compatible count projection."""
-    return _scheduled_due_details_for_day(col, scope, offset)[0]
+    source, args = _due_source(col, scope)
+    if offset > 0:
+        condition = "raw_offset = ?"
+        args.append(offset)
+    else:
+        condition = "raw_offset <= 0 AND queue NOT IN (-2, -3)"
+    rows = _safe_all(col.db, f"SELECT id FROM ({source}) WHERE {condition} ORDER BY id", *args)
+    ids = tuple(int(row[0]) for row in rows)
+    return len(ids), ids
 
 
 def _forecast_facts_query(
@@ -723,147 +559,34 @@ def _forecast_query(col: Any, config: Mapping[str, Any], today: date) -> Dict[st
     }
 
 
-def _pace(
-    col: Any,
-    days: int,
-    scope: Optional[FilterScope] = None,
-) -> Tuple[int, float, float | None]:
-    cutoff = int(col.sched.day_cutoff)
-    lower = pace_lower_bound(cutoff, days) * 1000
-    resolved = scope or FilterScope()
-    scoped_lower = _scope_history_lower_bound(col, resolved)
-    if scoped_lower is not None:
-        lower = max(lower, scoped_lower)
-    conditions, args = _history_filter_conditions(resolved)
-    conditions.append("r.id >= ?")
-    args.append(lower)
-    conditions.append("r.id < ?")
-    args.append(cutoff * 1000)
-    row = _safe_first(
-        col.db,
-        "SELECT count(*), coalesce(sum(r.time), 0) FROM revlog r {join} WHERE {where}".format(
-            join="JOIN cards c ON c.id = r.cid" if _history_join(resolved) else "",
-            where=" AND ".join(conditions),
-        ),
-        *args,
+def _lifetime_paces(history: Sequence[_HistoryDay]) -> Tuple[float | None, float | None]:
+    answers = sum(row.answers for row in history)
+    millis = sum(row.millis for row in history)
+    new_answers = sum(row.new_answers for row in history)
+    new_millis = sum(row.new_millis for row in history)
+    return (
+        millis / 1000.0 / answers if answers and millis else None,
+        new_millis / 1000.0 / new_answers if new_answers and new_millis else None,
     )
-    answers = int(row[0] or 0) if row else 0
-    seconds = float(row[1] or 0) / 1000.0 if len(row) > 1 else 0.0
-    cards_per_minute = answers * 60.0 / seconds if answers and seconds > 0 else None
-    return answers, seconds, cards_per_minute
-
-
-def _lifetime_paces(
-    col: Any,
-    include_rescheduled: bool,
-    scope: Optional[FilterScope] = None,
-) -> Tuple[float | None, float | None]:
-    resolved = scope or FilterScope(include_rescheduled_new_cards=include_rescheduled)
-    conditions, args = _history_filter_conditions(resolved)
-    scoped_lower = _scope_history_lower_bound(col, resolved)
-    if scoped_lower is not None:
-        conditions.append("r.id >= ?")
-        args.append(scoped_lower)
-    conditions.append("r.id < ?")
-    args.append(int(col.sched.day_cutoff) * 1000)
-    new_condition = _new_card_condition("r", include_rescheduled)
-    row = _safe_first(
-        col.db,
-        "SELECT count(*), coalesce(sum(time), 0), "
-        "sum(CASE WHEN {new} THEN 1 ELSE 0 END), "
-        "coalesce(sum(CASE WHEN {new} THEN time ELSE 0 END), 0) "
-        "FROM revlog r {join} WHERE {valid}".format(
-            new=new_condition,
-            join="JOIN cards c ON c.id = r.cid" if _history_join(resolved) else "",
-            valid=" AND ".join(conditions),
-        ),
-        *args,
-    )
-    answers = int(row[0] or 0) if row else 0
-    seconds = float(row[1] or 0) / 1000.0 if len(row) > 1 else 0.0
-    new_answers = int(row[2] or 0) if len(row) > 2 else 0
-    new_seconds = float(row[3] or 0) / 1000.0 if len(row) > 3 else 0.0
-    overall_seconds_per_card = seconds / answers if answers and seconds > 0 else None
-    new_seconds_per_card = new_seconds / new_answers if new_answers and new_seconds > 0 else None
-    return overall_seconds_per_card, new_seconds_per_card
-
-
-def _today_new_cards_studied(
-    col: Any,
-    include_rescheduled: bool,
-    scope: Optional[FilterScope] = None,
-) -> int:
-    cutoff = int(col.sched.day_cutoff)
-    lower = pace_lower_bound(cutoff, 1) * 1000
-    resolved = scope or FilterScope(include_rescheduled_new_cards=include_rescheduled)
-    scoped_lower = _scope_history_lower_bound(col, resolved)
-    if scoped_lower is not None:
-        lower = max(lower, scoped_lower)
-    condition = _new_card_condition("r", include_rescheduled)
-    conditions, args = _history_filter_conditions(resolved)
-    conditions.append("r.id >= ?")
-    args.append(lower)
-    conditions.append("r.id < ?")
-    args.append(cutoff * 1000)
-    row = _safe_first(
-        col.db,
-        "SELECT count(DISTINCT CASE WHEN {new} THEN r.cid END) "
-        "FROM revlog r {join} WHERE {where}".format(
-            new=condition,
-            join="JOIN cards c ON c.id = r.cid" if _history_join(resolved) else "",
-            where=" AND ".join(conditions),
-        ),
-        *args,
-    )
-    return max(0, int(row[0] or 0)) if row else 0
 
 
 def _today(
-    col: Any,
-    config: Mapping[str, Any],
-    day_facts: Optional[DayFacts] = None,
-    scope: Optional[FilterScope] = None,
+    config: Mapping[str, Any], history: Sequence[_HistoryDay], scheduling_date: date,
 ) -> Tuple[TodayStats, float | None, float | None]:
-    """Collect scoped completed work and pace for the active scheduler day."""
-    study = config["study"]
-    resolved = scope or resolve_filter_scope(col, config)
-    queried_answers, today_seconds, _ = _pace(col, 1, resolved)
-    include_rescheduled = resolved.include_rescheduled_new_cards
-    if day_facts is not None:
-        if not day_facts.reviews_completed.is_available:
-            raise RuntimeError("current-day completed answers are unavailable")
-        if not day_facts.new_cards_studied.is_available:
-            raise RuntimeError("current-day new-card count is unavailable")
-    # Today uses Anki's exact [next rollover - 86,400, next rollover) period.
-    # The calendar retains Anki's own day-index bucketing, whose exact boundary
-    # convention is intentionally kept separate from this native period total.
-    today_answers = queried_answers
-    today_new_cards = _today_new_cards_studied(
-        col,
-        include_rescheduled,
-        resolved,
-    )
-    try:
-        lifetime_pace, new_pace = _lifetime_paces(
-            col,
-            include_rescheduled,
-            resolved,
-        )
-    except Exception:
-        # Pace history is optional.  Its failure makes ETA unknown, not Today's
-        # successfully collected answer counts falsely unavailable or zero.
-        lifetime_pace = new_pace = None
-    today_pace = today_seconds / today_answers if today_answers and today_seconds > 0 else None
-    estimate_pace = today_pace if today_answers >= 10 and today_pace else lifetime_pace
-    if study.get("pace_unit") == "cards_per_minute":
-        pace = today_answers * 60.0 / today_seconds if today_answers and today_seconds > 0 else None
-    else:
-        pace = today_pace
-    return (
-        TodayStats(today_answers, today_new_cards, today_seconds, pace, str(study.get("pace_unit"))),
-        estimate_pace,
-        new_pace,
-    )
+    """Use the same [rollover - 86,400, rollover) bucket as the calendar."""
+    iso = scheduling_date.isoformat()
+    current = history[-1] if history and history[-1].date == iso else None
+    answers = current.answers if current else 0
+    new_cards = current.new_cards if current else 0
+    seconds = current.millis / 1000.0 if current else 0.0
+    unit = str(config["study"].get("pace_unit"))
+    seconds_per_card = seconds / answers if answers and seconds else None
+    lifetime, new_pace = _lifetime_paces(history)
+    estimate = seconds_per_card if answers >= 10 and seconds_per_card else lifetime
+    pace = seconds_per_card
+    if unit == "cards_per_minute" and seconds_per_card:
+        pace = answers * 60.0 / seconds
+    return TodayStats(answers, new_cards, seconds, pace, unit), estimate, new_pace
 
 
 def _queue(
@@ -1179,7 +902,7 @@ def _materialize_day_facts(
     forecast_coverage: ValueState[DateCoverage],
     history_record: Optional[Tuple[int, int, int, Tuple[int, ...]]],
     forecast_record: Optional[Tuple[int, Tuple[int, ...]]],
-    events_state: ValueState[Tuple[EventItem, ...]],
+    day_events: ValueState[Tuple[EventItem, ...]],
 ) -> DayFacts:
     iso_date = selected.isoformat()
     relation = _relation(selected, scheduling_date)
@@ -1221,13 +944,6 @@ def _materialize_day_facts(
     else:
         due = ValueState.available(0)
         due_ids = ()
-
-    if events_state.status == ValueStatus.LOADING:
-        day_events: ValueState[Tuple[EventItem, ...]] = ValueState.loading()
-    elif not events_state.is_available:
-        day_events = ValueState.unavailable(events_state.reason)
-    else:
-        day_events = ValueState.available(tuple(item for item in events_state.value if item.date == iso_date))
 
     if relation == DayRelation.FUTURE:
         if due.status == ValueStatus.LOADING:
@@ -1330,89 +1046,24 @@ def collect_dashboard_facts(
     try:
         history_rows = _history_facts_query(col, config, scheduling_date, False, scope)
         rate_rows = [
-            (day, count, again, new_cards, retention_passed, retention_failed)
-            for (
-                day,
-                count,
-                new_cards,
-                again,
-                retention_passed,
-                retention_failed,
-                _ids,
-                _time_millis,
-            ) in history_rows
+            (r.date, r.answers, r.again, r.new_cards, r.passed, r.failed)
+            for r in history_rows
         ]
-        recent_start = scheduling_date - timedelta(days=6)
-        recent_rows = [
-            row for row in history_rows
-            if recent_start <= date.fromisoformat(row[0]) <= scheduling_date
-        ]
-        recent_answers = sum(row[1] for row in recent_rows)
-        recent_new_cards = sum(row[2] for row in recent_rows)
-        recent_retention_passed = sum(row[4] for row in recent_rows)
-        recent_retention_failed = sum(row[5] for row in recent_rows)
-        recent_time_millis = sum(row[7] for row in recent_rows)
-        recent_retention_total = recent_retention_passed + recent_retention_failed
-        last_seven_days: ValueState[LastSevenDaysStats] = ValueState.available(
-            LastSevenDaysStats(
-                cards_studied=recent_answers,
-                new_cards_studied=recent_new_cards,
-                seconds=max(0, recent_time_millis) / 1000.0,
-                retention=RateMetric.from_counts(
-                    recent_retention_passed,
-                    recent_retention_total,
-                ),
-                again_rate=RateMetric.from_counts(
-                    recent_retention_failed,
-                    recent_retention_total,
-                ),
-            )
-        )
-        long_term: ValueState[LongTermStats] = ValueState.available(
-            calculate_long_term(
-                rate_rows,
-                scheduling_date,
-            )
-        )
+        recent = calculate_last_seven_days(rate_rows, scheduling_date)
+        recent_start = (scheduling_date - timedelta(days=6)).isoformat()
+        recent_millis = sum(r.millis for r in history_rows if r.date >= recent_start)
+        last_seven_days = ValueState.available(replace(recent, seconds=recent_millis / 1000.0))
+        long_term = ValueState.available(calculate_long_term(rate_rows, scheduling_date))
         visible_start = history_start_date(config, scheduling_date, True)
-        if visible_start is None:
-            covered_history_dates: List[date] = []
-            for (
-                day,
-                _count,
-                _new_cards,
-                _again_count,
-                _retention_passed,
-                _retention_failed,
-                _card_ids,
-                _time_millis,
-            ) in history_rows:
-                try:
-                    parsed = date.fromisoformat(day)
-                except (TypeError, ValueError):
-                    continue
-                if parsed <= scheduling_date:
-                    covered_history_dates.append(parsed)
-            coverage_start = min(covered_history_dates, default=scheduling_date)
-        else:
-            coverage_start = visible_start
         coverage = DateCoverage(
-            coverage_start.isoformat(),
+            visible_start.isoformat() if visible_start else (
+                history_rows[0].date if history_rows else scheduling_date.isoformat()
+            ),
             scheduling_date.isoformat(),
         )
         visible_history = {
-            day: (count, new_cards, again_count, card_ids)
-            for (
-                day,
-                count,
-                new_cards,
-                again_count,
-                _retention_passed,
-                _retention_failed,
-                card_ids,
-                _time_millis,
-            ) in history_rows
-            if coverage.contains(day)
+            r.date: (r.answers, r.new_cards, r.again, ())
+            for r in history_rows if coverage.contains(r.date)
         }
         history_coverage: ValueState[DateCoverage] = ValueState.available(coverage)
     except Exception:
@@ -1432,8 +1083,8 @@ def collect_dashboard_facts(
                 (scheduling_date + timedelta(days=forecast_days - 1)).isoformat(),
             ))
         else:
-            current_due = _scheduled_due_details_for_day(col, scope, 0)
-            forecast = {scheduling_date.isoformat(): current_due}
+            current_due = _future_due_counts(col, scope, 0).get(0, 0)
+            forecast = {scheduling_date.isoformat(): (current_due, ())}
             forecast_coverage = ValueState.unavailable(AvailabilityReason.FORECAST_DISABLED)
     except Exception:
         forecast = {}
@@ -1490,8 +1141,11 @@ def collect_dashboard_facts(
             ))
         except ValueError:
             pass
+    events_by_date: Dict[str, List[EventItem]] = {}
     if events.is_available:
-        keys.update(item.date for item in events.value)
+        for item in events.value:
+            events_by_date.setdefault(item.date, []).append(item)
+        keys.update(events_by_date)
     keys.add(scheduling_date.isoformat())
     days = {
         iso_date: _materialize_day_facts(
@@ -1502,20 +1156,14 @@ def collect_dashboard_facts(
             forecast_coverage,
             visible_history.get(iso_date),
             forecast.get(iso_date),
-            events,
+            ValueState.available(tuple(events_by_date.get(iso_date, ()))) if events.is_available else events,
         )
         for iso_date in sorted(keys)
     }
-    try:
-        current_day = days[scheduling_date.isoformat()]
-        today_stats, estimate_pace, new_pace = _today(
-            col,
-            config,
-            current_day,
-            scope,
-        )
-        today: ValueState[TodayStats] = ValueState.available(today_stats)
-    except Exception:
+    if history_coverage.is_available:
+        today_stats, estimate_pace, new_pace = _today(config, history_rows, scheduling_date)
+        today = ValueState.available(today_stats)
+    else:
         today = ValueState.unavailable(AvailabilityReason.QUERY_FAILED)
         estimate_pace = new_pace = None
 
@@ -1579,7 +1227,9 @@ def collect_day_facts(
             forecast_coverage = ValueState.unavailable(AvailabilityReason.QUERY_FAILED)
 
     try:
-        events: ValueState[Tuple[EventItem, ...]] = ValueState.available(tuple(_events(config, calendar_today)))
+        events: ValueState[Tuple[EventItem, ...]] = ValueState.available(tuple(
+            item for item in _events(config, calendar_today) if item.date == selected_date.isoformat()
+        ))
     except Exception:
         events = ValueState.unavailable(AvailabilityReason.QUERY_FAILED)
     return _materialize_day_facts(
@@ -1609,6 +1259,9 @@ def collect_day_browse_target(
     current = scheduling_date or scheduling_today(int(col.sched.day_cutoff))
     scope = resolve_filter_scope(col, config)
     if selected_date <= current:
+        start = history_start_date(config, current, True)
+        if start and selected_date < start:
+            return BrowseTarget()
         completed, _new_cards, _again, reviewed_ids = _history_day_counts(
             col,
             scope,

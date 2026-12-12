@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the corrected Home Screen Dashboard 1.9.2 UI authorities."""
+"""Validate the corrected Home Screen Dashboard 1.10.0 UI authorities."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any, List, Mapping
 
 ROOT = Path(__file__).resolve().parents[1]
 QA_ROOT = ROOT / "qa"
-RELEASE = "1.9.2"
+RELEASE = "1.10.0"
 CURRENT_AUTHORITIES = {
     "surface": "calendar_surface_manifest_1_8_7.json",
     "matrix": "visual_regression_matrix_1_8_7.json",
@@ -71,14 +71,14 @@ def _validate_palette_matrix(errors: List[str], matrix: Mapping[str, Any]) -> No
     if matrix.get("settings_page_case_count") != 21:
         errors.append("Settings page matrix must contain 21 derived cases")
     if matrix.get("statistics_quality_assertions") != [
-        "exact-requested-row-order-in-all-four-statistics-cards",
+        "progress-and-session-followed-by-week-and-lifetime",
         "initial-cards-due-matches-the-progress-denominator",
         "fixed-seven-period-average-cards-per-day-rounded-half-up",
         "no-visible-again-rate-cards-completed-or-study-days",
         "initial-live-refresh-fixed-layout-and-restart-parity",
-        "equal-2x2-card-geometry-with-12px-gaps",
-        "right-aligned-single-line-values-with-at-least-8px-label-separation",
-        "long-statistics-values-fit-without-wrap-clip-overlap-ellipsis-or-font-reduction",
+        "full-width-progress-and-paired-history-with-12px-gaps",
+        "right-aligned-summary-values-with-6px-minimum-gap",
+        "long-statistics-values-wrap-between-label-and-value-without-clipping",
     ]:
         errors.append("statistics quality assertions differ from the visible metric contract")
 
@@ -111,7 +111,7 @@ def validate(root: Path = ROOT) -> List[str]:
         errors.append("all current UI authorities must target release {}".format(RELEASE))
     if surface.get("schema_version") != 8:
         errors.append("surface authority schema must remain 8")
-    if surface.get("contract") != "corrected-native-settings-and-production-dashboard-release-ui-2026-08-26":
+    if surface.get("contract") != "responsive-dashboard-native-settings-2026-12-11":
         errors.append("surface authority has the wrong governing contract")
     if registry.get("surfaces") != surface.get("canonical_surfaces") or registry.get("exact_once") is not True:
         errors.append("surface registry must exactly mirror the governing authority")
@@ -126,11 +126,11 @@ def validate(root: Path = ROOT) -> List[str]:
         "shell_maximum_width": 1264,
         "page_maximum_width": 1080,
         "about_page_maximum_width": 1080,
-        "rail_width": 184,
-        "header_height": 72,
-        "footer_height": 56,
-        "rendered_previews": "compact five-step calendar palette ramp and live Bible appearance preview only; no embedded dashboard preview",
-        "compact_navigation": "labelled synchronized section dropdown below the 860 px supported minimum; the 184 px sidebar remains visible at supported widths",
+        "rail_width": 224,
+        "header_height": 104,
+        "footer_height": 72,
+        "rendered_previews": "six-level calendar ramps, forecast example and live verse preview in native Qt",
+        "compact_navigation": "labelled synchronized section dropdown below the 860 px supported minimum; the 224 px sidebar remains visible at supported widths",
         "reposition_after_open": "one decoration-only clamp when the decorated frame is outside the active screen; never move an already-contained frame",
     }
     if not isinstance(settings, Mapping) or any(settings.get(key) != value for key, value in expected_settings.items()):
@@ -164,7 +164,7 @@ def validate(root: Path = ROOT) -> List[str]:
         or persistence.get("qt_window_preference")
         != "home_dashboard_overhaul/settings_dialog_geometry/v4 logical geometry screen identity available bounds and informational DPR with valid v3 migration"
         or persistence.get("settings_preview")
-        != "compact five-step calendar palette ramp and live Bible appearance preview only; no embedded dashboard preview"
+        != "six-level calendar ramps, forecast example and live verse preview in native Qt"
     ):
         errors.append("surface persistence or preview contract drifted")
 
@@ -202,8 +202,8 @@ def validate(root: Path = ROOT) -> List[str]:
         for item in criteria
         if isinstance(item, Mapping)
     }
-    if "fixed 56 px footer" not in criteria_by_id.get("SET-ONE-TREE", ""):
-        errors.append("Settings structure criterion differs from the 56 px footer")
+    if "fixed 72 px footer" not in criteria_by_id.get("SET-ONE-TREE", ""):
+        errors.append("Settings structure criterion differs from the 72 px footer")
     geometry_requirement = criteria_by_id.get("SET-GEOMETRY", "")
     for marker in (
         "1080x760 logical px",
@@ -216,7 +216,7 @@ def validate(root: Path = ROOT) -> List[str]:
             errors.append("Settings geometry criterion is missing: {}".format(marker))
     retention_requirement = criteria_by_id.get("STAT-RETENTION", "")
     if (
-        "Last 7 Days orders Cards studied, Avg cards/day, Retention, New cards studied, and Time spent"
+        "Last 7 Days orders Cards studied, Avg cards/day, Retention, New cards, and Time spent"
         not in retention_requirement
         or "Avg cards/day equal to Cards studied divided by seven" not in retention_requirement
         or "Again rate remains hidden" not in retention_requirement
@@ -359,7 +359,7 @@ def validate(root: Path = ROOT) -> List[str]:
     if set(matrix.get("deferred_unrun", [])) != expected_unrun:
         errors.append("visual nonblocking boundaries are incorrect")
     if capture.get("status") != "required-before-release":
-        errors.append("fresh 1.9.2 evidence must remain required before release")
+        errors.append("fresh 1.10.0 evidence must remain required before release")
 
     renderer_source = _source("renderer.py")
     dashboard_js = _source("web/dashboard.js")
@@ -397,10 +397,9 @@ def validate(root: Path = ROOT) -> List[str]:
         "SETTINGS_PAGE_MAX_WIDTH = 1080",
         "SETTINGS_ABOUT_MAX_WIDTH = 1080",
         "SETTINGS_COMPACT_BODY_WIDTH = 860",
-        "SETTINGS_TWO_COLUMN_CONTENT_WIDTH = 760",
-        "SETTINGS_SIDEBAR_WIDTH = 184",
-        "SETTINGS_HEADER_HEIGHT = 72",
-        "SETTINGS_FOOTER_MIN_HEIGHT = 56",
+        "SETTINGS_SIDEBAR_WIDTH = 224",
+        "SETTINGS_HEADER_HEIGHT = 104",
+        "SETTINGS_FOOTER_MIN_HEIGHT = 72",
         "self.compact_nav = QComboBox",
         "ScrollBarPolicy.ScrollBarAlwaysOff",
         "class SettingsFooter(QWidget)",
@@ -409,7 +408,7 @@ def validate(root: Path = ROOT) -> List[str]:
         "class VerseLibraryModel(QAbstractListModel)",
         "class VerseLibraryDelegate(QStyledItemDelegate)",
         "self.heatmap_preset = ChoiceCardGroup(",
-        'SettingsCard("Version and support")',
+        'PreferenceGroup("Help & support")',
         "scope_differs_from_defaults",
         "Could not save changes. Your draft is still available.",
         '"Unsaved changes"',
@@ -422,9 +421,9 @@ def validate(root: Path = ROOT) -> List[str]:
         "class BibleAppearancePreview(QWidget)",
         'self.save_button.setText("Save changes")',
         "self._set_mutation_controls_enabled(False)",
-        'SettingsCard("Study metrics", "", "Reset")',
-        '"Advanced appearance"',
-        '"Export verse library edits"',
+        'PreferenceGroup("Study preferences")',
+        'PreferenceGroup("Display")',
+        '"Export as JSON"',
         "def showEvent(self, event: Any) -> None:",
         "QTimer.singleShot(0, self._correct_decorated_frame_if_needed)",
         "if available.contains(frame):",
@@ -460,8 +459,8 @@ def validate(root: Path = ROOT) -> List[str]:
         "def _persist_settings_transaction(",
     ))
     _require_markers(errors, "themes.py", (
-        '"ui_sidebar": "#101215"',
-        '"ui_accent_soft": "#1B3354"',
+        '"ui_sidebar": "#0C1523"',
+        '"ui_accent_soft": "#1B365B"',
         '"ui_sidebar": "#F4F5F7"',
         '"ui_accent_soft": "#EAF1FF"',
     ))

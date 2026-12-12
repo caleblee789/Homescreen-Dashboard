@@ -1,10 +1,10 @@
-"""Fail-closed native production and Settings probe for release 1.9.2.
+"""Fail-closed native production and Settings probe for release 1.10.0.
 
 The disposable helper add-on installs this module as ``__init__.py`` and the
 retained 1.8.4 production harness as ``_probe_base.py``.  The retained harness
 supplies exact-package identity, scheduler-limit, Deck Browser mounting, and
 native capture plumbing.  This module replaces its release matrix and
-assertions with the canonical corrected 1.9.2 production and Settings contract.
+assertions with the canonical corrected 1.10.0 production and Settings contract.
 """
 
 from __future__ import annotations
@@ -127,19 +127,17 @@ STATISTIC_METRIC_KEYS = (
 )
 STATISTIC_METRIC_ORDER = {
     "hdo-progress": (
+        "queue.eta",
+        "today.answers",
         "progress.initial_cards_due",
         "queue.total",
         "queue.new",
         "queue.learning",
         "queue.review",
-    ),
-    "hdo-session": (
-        "today.answers",
-        "today.new_cards_studied",
-        "today.cards_buried",
         "today.time_spent",
         "today.pace",
-        "queue.eta",
+        "today.new_cards_studied",
+        "today.cards_buried",
     ),
     "hdo-last-seven": (
         "last_seven_days.cards_studied",
@@ -152,7 +150,6 @@ STATISTIC_METRIC_ORDER = {
         "long_term.lifetime_cards_studied",
         "long_term.average_reviews_per_active_day",
         "long_term.lifetime_retention",
-        "long_term.current_streak",
         "long_term.longest_streak",
     ),
 }
@@ -699,7 +696,9 @@ base.DOM_REPORT_SCRIPT = r"""
   var frameRect=rect(frame);
   var previousBox=previousVisibleBox(root);
   var previousBoxRect=rect(previousBox);
-  var metricGaps=qa('.hdo-metric-row:not(.hdo-metric-headline)').map(function(row){
+  var metricGaps=qa('.hdo-metric-row:not(.hdo-metric-headline)').filter(function(row){
+    return !row.closest('.hdo-session');
+  }).map(function(row){
     var label=row.querySelector('dt');var value=row.querySelector('dd');
     return label&&value?rect(value).left-rect(label).right:-1;
   });
@@ -709,8 +708,9 @@ base.DOM_REPORT_SCRIPT = r"""
     return label.scrollWidth<=label.clientWidth+1&&value.scrollWidth<=value.clientWidth+1&&
       label.scrollHeight<=label.clientHeight+1&&value.scrollHeight<=value.clientHeight+1;
   });
-  var cardWidths=statisticCards.map(function(card){return rect(card).width;});
-  var cardHeights=statisticCards.map(function(card){return rect(card).height;});
+  var daily=rect(q('.hdo-progress-card'));
+  var recent=rect(q('.hdo-recent-card'));
+  var lifetime=rect(q('.hdo-lifetime-card'));
   var yearCellWidths=yearCells.map(function(cell){return rect(cell).width;});
   var yearCellHeights=yearCells.map(function(cell){return rect(cell).height;});
   var occupiedLeft=yearOccupiedNodes.length?Math.min.apply(null,yearOccupiedNodes.map(function(node){return rect(node).left;})):0;
@@ -719,10 +719,10 @@ base.DOM_REPORT_SCRIPT = r"""
   var componentNodes=[layout,calendar,rail,metricsGrid,bible,frame,grid].concat(statisticCards).filter(Boolean);
   var componentOverflowMax=componentNodes.length?Math.max.apply(null,componentNodes.map(overflowAmount)):0;
   var progressTrackRect=rect(progressTrack);
-  var progressLabelAbove=!!progressTrackRect&&!!progressHeadline&&
-    rect(progressHeadline).bottom<=progressTrackRect.top&&
-    Math.abs(rect(progressHeadline).left-progressTrackRect.left)<=.75;
-  var progressFirstMetric=q('.hdo-progress-card .hdo-metric-row');
+  var labelRect=rect(progressHeadline);
+  var progressCentered=!!progressTrackRect&&!!labelRect&&
+    Math.abs(labelRect.left+labelRect.right-progressTrackRect.left-progressTrackRect.right)<=2&&
+    Math.abs(labelRect.top+labelRect.bottom-progressTrackRect.top-progressTrackRect.bottom)<=2;
   var progress=q('[data-hdo-progress-label]');
   return {
     ready:true,
@@ -744,6 +744,7 @@ base.DOM_REPORT_SCRIPT = r"""
     rootScrollOwner:root.dataset.hdoScrollOwner||'',
     footerClearance:Number(root.dataset.hdoFooterClearance||0),
     footerClearanceSource:root.dataset.hdoFooterClearanceSource||'',
+    panelPosition:root.dataset.hdoStackPosition,
     nativeFooterHeight:parseFloat(rootStyle.getPropertyValue('--hdo-native-footer-height'))||0,
     documentScrollPaddingBlockEnd:scroller?getComputedStyle(scroller).scrollPaddingBlockEnd:'',
     horizontalEdgesReachable:!!scroller&&rootRect.left+scroller.scrollLeft>=0&&rootRect.right+scroller.scrollLeft<=scroller.scrollWidth+1,
@@ -769,9 +770,13 @@ base.DOM_REPORT_SCRIPT = r"""
     dueMarkerCount:qa('.hdo-calendar-day[data-due-level]:not([data-due-level="0"])').length,
     eventMarkerCount:qa('.hdo-calendar-day .hdo-event-marker').length,
     completionCount:qa('.hdo-calendar-day[data-level]:not([data-level="0"])').length,
+    selectedIsToday:!!selected&&selected.classList.contains('is-today'),
     selectedBoxShadow:selectedStyle?selectedStyle.boxShadow:'',
     nonSelectedCellShadowCount:cells.filter(function(n){
-      return !n.classList.contains('is-selected') && getComputedStyle(n).boxShadow!=='none';
+      if(n.classList.contains('is-selected')||n.classList.contains('is-today'))return false;
+      var shadow=getComputedStyle(n).boxShadow;
+      if(yearGrid&&n.classList.contains('is-future'))return !shadow.includes('inset')||!shadow.includes('1px');
+      return shadow!=='none';
     }).length,
     verseFontSize:verse?getComputedStyle(verse).fontSize:'',
     verseFontFamily:verse?getComputedStyle(verse).fontFamily:'',
@@ -781,12 +786,11 @@ base.DOM_REPORT_SCRIPT = r"""
     statisticColumns:metricsGrid?getComputedStyle(metricsGrid).gridTemplateColumns:'',
     statisticColumnCount:bands(statisticCards,'left'),
     statisticRowCount:bands(statisticCards,'top'),
-    equalStatisticCardGeometry:statisticCards.length===4&&(
-      bands(statisticCards,'left')===2&&(
-        Math.max.apply(null,cardWidths)-Math.min.apply(null,cardWidths)<=1&&
-        Math.abs(cardHeights[0]-cardHeights[1])<=1&&Math.abs(cardHeights[2]-cardHeights[3])<=1
-      )
-    ),
+    balancedSummary:!!daily&&!!recent&&!!lifetime&&
+      Math.abs(daily.left-recent.left)<=1&&Math.abs(daily.right-lifetime.right)<=1&&
+      Math.abs(recent.top-lifetime.top)<=1&&Math.abs(recent.height-lifetime.height)<=1&&
+      Math.abs(recent.width-lifetime.width)<=1&&
+      Math.abs(recent.top-daily.bottom-12)<=1&&Math.abs(lifetime.left-recent.right-12)<=1,
     metricMinimumGap:metricGaps.length?Math.min.apply(null,metricGaps):-1,
     metricTextUnclipped:metricTextUnclipped,
     metricHeadlineCount:qa('.hdo-metric-headline').length,
@@ -795,7 +799,7 @@ base.DOM_REPORT_SCRIPT = r"""
     topEdgeDelta:!!calendarRect&&!!railRect?Math.abs(calendarRect.top-railRect.top):0,
     railWidth:railRect?railRect.width:0,
     calendarFooterBottomDelta:calendarRect&&q('.hdo-calendar-footer')?Math.abs(calendarRect.bottom-rect(q('.hdo-calendar-footer')).bottom-parseFloat(getComputedStyle(q('.hdo-calendar-card')).paddingBottom)-parseFloat(getComputedStyle(q('.hdo-calendar-card')).borderBottomWidth)):null,
-    verseInFooter:!!q('.hdo-calendar-footer-content > .hdo-bible-card'),
+    verseInStudyColumn:!!q('.hdo-study-column > .hdo-bible-card')&&bibleRect.top>calendarRect.bottom,
     verseInRail:!!q('.hdo-insight-rail > .hdo-bible-card'),
     verseCount:qa('.hdo-bible-card').length,
     railBottomDelta:railRect&&metricsRect?Math.abs(railRect.bottom-metricsRect.bottom):null,
@@ -812,9 +816,11 @@ base.DOM_REPORT_SCRIPT = r"""
     yearCellWidthMax:yearCellWidths.length?Math.max.apply(null,yearCellWidths):0,
     yearCellHeightMin:yearCellHeights.length?Math.min.apply(null,yearCellHeights):0,
     yearCellHeightMax:yearCellHeights.length?Math.max.apply(null,yearCellHeights):0,
-    progressLabelAbove:progressLabelAbove,
-    progressHeadlineToBarGap:progressHeadline&&progressTrack?rect(progressTrack).top-rect(progressHeadline).bottom:null,
-    progressBarToMetricsGap:progressTrack&&progressFirstMetric?rect(progressFirstMetric).top-rect(progressTrack).bottom:null,
+    progressCentered:progressCentered,
+    progressTrackWidth:progressTrackRect?progressTrackRect.width:0,
+    progressPercent:progressTrack?Number(progressTrack.getAttribute('aria-valuenow')):null,
+    progressAngle:progressTrack?parseFloat(progressTrack.style.getPropertyValue('--hdo-progress-angle')):null,
+    streakInCalendar:!!q('.hdo-calendar-card [data-hdo-metric="long_term.current_streak"]'),
     metricValues:metricValues,
     metricOrder:metricOrder,
     progressLabel:progress?progress.textContent.trim():''
@@ -839,9 +845,9 @@ def _validate_dom(case: Mapping[str, Any], state: Mapping[str, Any]) -> None:
     base._require(state.get("view") == case.get("view"), "dashboard view mismatch")
     root = state.get("root") or {}
     root_width = float(root.get("width", 0))
-    base._require(abs(root_width - 1200) <= 0.5, "dashboard is not fixed at 1200px")
+    base._require(abs(root_width - 1200) <= 0.5, "expected the wide dashboard to reach its 1200px maximum")
     base._require(state.get("rootPosition") not in {"fixed", "sticky"}, "dashboard root left document flow")
-    base._require(abs(_pixels(state.get("rootMarginTop")) - 30) <= 0.5, "dashboard top margin is not the calibrated 30px")
+    base._require(abs(_pixels(state.get("rootMarginTop")) - 32) <= 0.5, "dashboard top margin is not the calibrated 32px")
     base._require(bool(state.get("horizontalEdgesReachable")), "document cannot reach both dashboard edges")
     base._require(float(state.get("componentOverflowX", 0)) <= 1, "dashboard component has horizontal overflow")
     base._require(state.get("hostPreserved") == "true", "host canvas was not preserved")
@@ -849,48 +855,52 @@ def _validate_dom(case: Mapping[str, Any], state: Mapping[str, Any]) -> None:
     base._require(state.get("rootScrollOwner") in {"documentElement", "body"}, "document scroller does not own vertical movement")
     clearance = float(state.get("footerClearance", 0))
     footer_height = float(state.get("nativeFooterHeight", 0))
-    base._require(footer_height > 0 and abs(clearance - footer_height - 24) <= 1, "bottom clearance is not measured height plus 24px")
+    padding = {footer_height + 24}
+    if state.get("panelPosition") == "top":
+        padding.add(24)
+    base._require(footer_height > 0 and any(abs(clearance - size) <= 1 for size in padding),
+                  "dashboard bottom clearance does not match its placement")
     base._require(abs(_pixels(state.get("rootPaddingBottom")) - clearance) <= 1, "root bottom padding drifted from measured clearance")
     base._require(abs(_pixels(state.get("documentScrollPaddingBlockEnd")) - clearance) <= 1, "document scroll padding drifted from measured clearance")
-    base._require(_pixels(state.get("titleFontSize")) == 18, "calendar title is not 18px")
+    expected_title = 24 if case["view"] == "year" else 20
+    base._require(_pixels(state.get("titleFontSize")) == expected_title, "Calendar title size differs from its view")
     base._require(len(state.get("controlHeights", [])) >= 5, "calendar header controls are incomplete")
     base._require(
         all(28 <= int(value) <= 34 for value in state.get("controlHeights", [])),
         "calendar controls escaped the approved 28-34px range",
     )
     if bool(state.get("progressTrackVisible")):
+        percent = state.get("progressPercent")
         base._require(
-            abs(float(state.get("progressTrackHeight", 0)) - 7) <= 0.5,
-            "numeric progress track is not 7px",
-        )
-        base._require(bool(state.get("progressLabelAbove")), "progress headline is not aligned above the track")
-        base._require(
-            abs(float(state.get("progressHeadlineToBarGap", -99)) - 6) <= 1,
-            "progress headline-to-bar gap is not 6px",
+            abs(float(state.get("progressTrackWidth", 0)) - 96) <= 0.5
+            and abs(float(state.get("progressTrackHeight", 0)) - 96) <= 0.5
+            and state.get("progressCentered"),
+            "Expected a 96px progress ring with a centered label",
         )
         base._require(
-            abs(float(state.get("progressBarToMetricsGap", -99)) - 12) <= 1,
-            "progress bar-to-first-metric gap is not 12px",
+            isinstance(percent, int) and 0 <= percent <= 100
+            and state.get("progressLabel") == f"{percent}%"
+            and abs(state["progressAngle"] - 3.6 * percent) < 0.01,
+            "Progress ring, visible percentage, and accessible value disagree",
         )
-    base._require(int(state.get("statisticsCardCount", 0)) == 4, "dashboard did not render four statistic cards")
-    expected_metric_columns = 2
-    expected_metric_rows = 2
+    base._require(int(state.get("statisticsCardCount", 0)) == 3, "Expected three statistics cards")
     base._require(
-        int(state.get("statisticColumnCount", 0)) == expected_metric_columns
-        and int(state.get("statisticRowCount", 0)) == expected_metric_rows,
-        "statistic grid is not fixed at 2x2",
+        int(state.get("statisticColumnCount", 0)) == 2
+        and int(state.get("statisticRowCount", 0)) == 2
+        and bool(state.get("balancedSummary")),
+        "Daily progress should span the two equal summary columns",
     )
-    base._require(bool(state.get("equalStatisticCardGeometry")), "2x2 statistic cards do not have equal geometry")
+    base._require(state.get("streakInCalendar"), "Missing streak next to calendar title")
     base._require(float(state.get("metricMinimumGap", -1)) >= 5.5, "metric label/value gap is below 6px")
     base._require(bool(state.get("metricTextUnclipped")), "metric text is clipped")
-    base._require(int(state.get("metricHeadlineCount", 0)) == 3, "statistic headlines are missing or duplicated")
+    base._require(int(state.get("metricHeadlineCount", 0)) == 2, "statistic headlines are missing or duplicated")
 
     metrics_grid = state.get("metricsGrid") or {}
     bible = state.get("bible") or {}
     base._require(float(state.get("calendarFooterBottomDelta", 99)) <= 1.5, "calendar has unused space below its footer")
     base._require(int(state.get("verseCount", 0)) == (1 if bible else 0), "verse instance is duplicated")
     if bible:
-        destination = "verseInFooter"
+        destination = "verseInStudyColumn"
         base._require(bool(state.get(destination)), "verse is in the wrong calendar-view destination")
     if case.get("view") == "year":
         base._require(not bool(state.get("verseInRail")), "Year retains a standalone verse card")
@@ -900,17 +910,19 @@ def _validate_dom(case: Mapping[str, Any], state: Mapping[str, Any]) -> None:
     base._require(abs(float(state.get("layoutColumnGap", 0)) - 16) <= 1, "wide dashboard column gap is not 16px")
     base._require(float(state.get("topEdgeDelta", 99)) <= 1, "wide calendar and statistics rail do not share a top edge")
     gap = state.get("deckDashboardGap")
-    base._require(gap is not None and 28 <= float(gap) <= 30.5, "native deck-to-dashboard gap is not 28-30px")
-    base._require(float(metrics_grid.get("height", 0)) >= 431, "wide summary grid is below its 432px target")
+    base._require(gap is not None and 30 <= float(gap) <= 32.5, "expected a 30–32px gap above the dashboard")
+    base._require(float(metrics_grid.get("height", 0)) >= 475, "wide summary grid is below its 476px target")
     base._require(
         int(state.get("nonSelectedCellShadowCount", 1)) == 0,
-        "unselected calendar cells retain shadows",
+        "Unexpected calendar cell shadow or missing future-date border",
     )
     if int(state.get("selectedCount", 0)):
         selected_shadow = str(state.get("selectedBoxShadow", ""))
         base._require(
-            "inset" in selected_shadow and "2px" in selected_shadow,
-            "selected date is missing its 2px inset ring",
+            "inset" in selected_shadow and (
+                "2px" in selected_shadow or state["view"] == "month" or state.get("selectedIsToday")
+            ),
+            "selected date is missing its inset ring",
         )
     if case.get("view") == "month":
         base._require(int(state.get("calendarCellCount", 0)) == 42, "Month is not 42 cells")
@@ -922,7 +934,7 @@ def _validate_dom(case: Mapping[str, Any], state: Mapping[str, Any]) -> None:
             state.get("yearMonthLabels") == ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
             "Year month labels are incomplete or out of order",
         )
-        base._require(state.get("yearWeekdayLabels") == ["Mon", "Wed", "Fri"], "Year weekday labels are incomplete or out of order")
+        base._require(state.get("yearWeekdayLabels") == ["Mon", "Wed", "Fri", "Sun"], "Year weekday labels are incomplete or out of order")
         base._require(bool(state.get("yearGridInsideFrame")), "Year grid is outside its frame")
         base._require(float(state.get("yearFrameOverflowX", 1)) <= 1, "Year grid requires internal horizontal scrolling")
         base._require(abs(float(state.get("yearFrameScrollLeft", 1))) <= 1, "Year grid retained a horizontal scroll offset")
@@ -1046,7 +1058,7 @@ def _validate_dom(case: Mapping[str, Any], state: Mapping[str, Any]) -> None:
             )
         columns = [item for item in str(state.get("statisticColumns", "")).split() if item]
         if str(case.get("layout", "")) == "wide":
-            base._require(len(columns) == 2, "wide statistics rail is not the required 2x2 grid")
+            base._require(len(columns) == 2, "wide statistics rail requires two equal summary columns")
         base.REPORT.setdefault("statistics_responsive_parity", {})[str(case["id"])] = {
             "metrics": metrics,
             "progress": str(state.get("progressLabel", "")),
@@ -1652,8 +1664,6 @@ def _prepare_settings_case(case: Mapping[str, Any]) -> SettingsDialog:
         dialog._settings_changed()
         dialog.font_color.setText("#12ZZ99")
         dialog._font_color_edited()
-    elif special == "advanced-appearance":
-        dialog.appearance_advanced_button.setChecked(True)
     elif special in {
         "dirty",
         "discard",
@@ -2338,8 +2348,12 @@ def _settings_state(dialog: SettingsDialog, case: Mapping[str, Any]) -> dict[str
         page_scroll.setValue(page_scroll_value)
         QApplication.processEvents()
     footer_rect = _global_rect(dialog.footer_shell)
-    about_item = dialog.nav.item(dialog.nav_rows.get("about_support", -1))
-    about_item_height = dialog.nav.visualItemRect(about_item).height() if about_item is not None else 0
+    def visible_rows(tree: Any) -> int:
+        if tree is None:
+            return 0
+        return sum(not tree.topLevelItem(index).isHidden() for index in range(tree.topLevelItemCount()))
+
+    about_item_height = dialog.about_link.height()
     tokens = getattr(dialog, "_hdo_theme_tokens", {})
     status_rect = _global_rect(dialog.status_label) if dialog.status_label.isVisible() else QRect()
     error_rect = _global_rect(dialog.footer.error_panel) if dialog.footer.error_panel.isVisible() else QRect()
@@ -2480,7 +2494,7 @@ def _settings_state(dialog: SettingsDialog, case: Mapping[str, Any]) -> dict[str
         "nav_word_wrap": dialog.nav.wordWrap(),
         "nav_elision_disabled": dialog.nav.textElideMode() == Qt.TextElideMode.ElideNone,
         "nav_about_visual_height": about_item_height,
-        "nav_font_line_spacing": dialog.nav.fontMetrics().lineSpacing(),
+        "nav_font_line_spacing": dialog.about_link.fontMetrics().lineSpacing(),
         "body_width": dialog.body_shell.width(),
         "screen_compact_fallback": bool(dialog._screen_compact_fallback),
         "compact_layout": bool(getattr(dialog, "_compact_layout", False)),
@@ -2521,7 +2535,7 @@ def _settings_state(dialog: SettingsDialog, case: Mapping[str, Any]) -> dict[str
         "footer_after_body": dialog.footer_shell.geometry().top() >= dialog.body_shell.geometry().bottom() - 1,
         "footer_overlaps_page_viewport": not viewport_rect.isNull() and footer_rect.top() <= viewport_rect.bottom(),
         "page_bottom_margin": page_bottom_margin,
-        "required_page_bottom_margin": 20 if dialog._compact_layout else 24,
+        "required_page_bottom_margin": 18,
         "save_text": dialog.save_button.text() if dialog.save_button is not None else "",
         "save_enabled": dialog.save_button.isEnabled() if dialog.save_button is not None else False,
         "close_text": dialog.close_button.text() if dialog.close_button is not None else "",
@@ -2600,8 +2614,8 @@ def _settings_state(dialog: SettingsDialog, case: Mapping[str, Any]) -> dict[str
             or dialog.staged["events"]["items"]
             == dialog._qa_failure_events_before
         ),
-        "event_active_count": active_tree.topLevelItemCount() if active_tree is not None else 0,
-        "event_archived_count": archived_tree.topLevelItemCount() if archived_tree is not None else 0,
+        "event_active_count": visible_rows(active_tree),
+        "event_archived_count": visible_rows(archived_tree),
         "event_tab": dialog.event_tabs.currentIndex() if hasattr(dialog, "event_tabs") else -1,
         "event_search": dialog.event_search.text() if hasattr(dialog, "event_search") else "",
         "event_sort": (
@@ -2679,11 +2693,13 @@ def _settings_state(dialog: SettingsDialog, case: Mapping[str, Any]) -> dict[str
             else ""
         ),
         "event_lists_bounded": all(
-            view is None
-            or view.topLevelItemCount() == 0
+            visible_rows(view) == 0
             or (
                 view.minimumHeight() == view.maximumHeight()
-                and 50 <= view.maximumHeight() <= (5 * 60) + 4
+                and view.maximumHeight() == 4 + (
+                    min(5, visible_rows(view))
+                    * view.topLevelItem(0).sizeHint(0).height()
+                )
             )
             for view in (active_tree, archived_tree)
         ),
@@ -2715,7 +2731,8 @@ def _settings_state(dialog: SettingsDialog, case: Mapping[str, Any]) -> dict[str
             or (quote_list.height() >= 68
                 and all(_global_rect(current.viewport()).contains(_global_rect(widget))
                         for widget in (quote_list, dialog.quote_search, dialog.quote_add,
-                                       dialog.quote_actions, dialog.quote_current_actions)))
+                                       dialog.quote_edit, dialog.quote_more, dialog.rotation_link,
+                                       dialog.quote_use_current) if widget.isVisibleTo(dialog)))
         ),
         "quote_list_scroll_policy": (
             quote_list is None
@@ -2741,7 +2758,10 @@ def _settings_state(dialog: SettingsDialog, case: Mapping[str, Any]) -> dict[str
             getattr(dialog, "show_forecast", None)
             and dialog.show_forecast.isChecked()
         ),
-        "advanced_appearance_expanded": bool(getattr(dialog, "appearance_advanced_button", None) and dialog.appearance_advanced_button.isChecked()),
+        "glass_controls_enabled": all(
+            control.isVisibleTo(dialog) and control.isEnabled()
+            for control in (dialog.opacity, dialog.opacity_slider, dialog.blur, dialog.blur_slider)
+        ),
         "close_prompt_titles": prompt_titles,
         "close_prompt_actions": prompt_actions,
         "enabled_mutation_controls_while_saving": enabled_mutation_controls,
@@ -2769,8 +2789,8 @@ def _settings_state(dialog: SettingsDialog, case: Mapping[str, Any]) -> dict[str
                 bible_appearance_preview is not None
                 and bool(getattr(bible_appearance_preview, "body", None))
                 and bool(getattr(bible_appearance_preview, "reference", None))
-                and bool(bible_appearance_preview.body.text().strip())
-                and bool(bible_appearance_preview.reference.text().strip())
+                and bool(bible_appearance_preview.body.strip())
+                and bool(bible_appearance_preview.reference.strip())
             ),
         },
         "custom_color_well_present": hasattr(dialog, "font_color_swatch"),
@@ -2786,7 +2806,7 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
     base._require(state.get("window_title") == "Home Screen Dashboard Settings", "Settings window title is incorrect")
     if not bool(state.get("screen_compact_fallback")):
         base._require(state.get("minimum_size") == [860, 640], "Settings minimum size is not 860x640 logical px")
-    base._require(state.get("nav_width") == 184, "Settings rail is not 184px")
+    base._require(state.get("nav_width") == 224, "Expected a 224px Settings rail")
     base._require(not bool(state.get("nav_word_wrap")), "Settings rail wraps labels")
     base._require(bool(state.get("nav_elision_disabled")), "Settings rail elides long labels")
     base._require(bool(state.get("compact_nav_labelled")), "compact Settings selector lacks a label")
@@ -2801,17 +2821,9 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
                 "Settings navigation has zero or two visible representations",
             )
     if bool(state.get("nav_visible")):
-        expected_single_line_height = max(
-            36,
-            int(state.get("nav_font_line_spacing", 0)) + 12,
-        )
         base._require(
-            abs(
-                int(state.get("nav_about_visual_height", 0))
-                - expected_single_line_height
-            )
-            <= 2,
-            "About & support wrapped in the desktop rail",
+            int(state.get("nav_about_visual_height", 0)) >= max(32, int(state.get("nav_font_line_spacing", 0)) + 8),
+            "About & support does not fit its navigation button",
         )
     base._require(state.get("page_count") == 6, "Settings does not own exactly six pages")
     # The in-window prompt deliberately leaves the shell visible beneath its
@@ -2848,7 +2860,7 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
         base._require(not bool(state.get("footer_overlaps_page_viewport")), "Settings footer overlaps the active page viewport")
     base._require(
         int(state.get("page_bottom_margin", 0)) >= int(state.get("required_page_bottom_margin", 0)),
-        "Settings page lacks footer-height bottom clearance",
+        "Settings page lacks the reserved 18px gap above its fixed footer",
     )
     base._require(state.get("close_text") == "Close", "Close button label is unstable")
     if (
@@ -2858,9 +2870,9 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
         base._require(
             state.get("save_text") == "Save changes"
             and not bool(state.get("save_enabled"))
-            and not bool(state.get("discard_visible"))
+            and not bool(state.get("discard_enabled"))
             and not bool(state.get("status_visible")),
-            "clean Settings does not expose only Close and disabled Save changes",
+            "Clean settings should disable Save and Discard and clear status feedback",
         )
     if bool(state.get("discard_visible")):
         base._require(
@@ -2870,8 +2882,8 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
                 state.get("footer_action_order")
             ),
         )
-    base._require(state.get("header_height") == 72, "Settings page header is not fixed at 72px")
-    base._require(state.get("footer_minimum_height") == 56, "Settings footer is not fixed at a 56px minimum")
+    base._require(state.get("header_height") == 104, "Expected a 104px Settings header")
+    base._require(state.get("footer_minimum_height") == 72, "Expected a 72px minimum Settings footer")
     if special != "close-confirmation" and bool(state.get("nav_visible")):
         base._require(bool(state.get("sidebar_spans_shell")), "Settings sidebar does not span header body and footer")
     expected_page_maximum = 1080
@@ -2908,9 +2920,9 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
     base._require(
         isinstance(previews, Mapping)
         and previews.get("heatmap_palette_present") is True
-        and previews.get("heatmap_palette_steps") == 5
+        and previews.get("heatmap_palette_steps") == 6
         and previews.get("heatmap_palette_card_count") == 4,
-        "the four five-step Calendar heatmap palette choices are incomplete",
+        "the four six-step Calendar heatmap palette choices are incomplete",
     )
     base._require(
         isinstance(previews, Mapping)
@@ -2921,9 +2933,11 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
     base._require(bool(state.get("custom_color_well_present")), "the custom color input well is missing")
     if special == "events-empty":
         base._require(state.get("event_active_count") == 0 and state.get("event_archived_count") == 0, "empty Events state is populated")
-        base._require(state.get("event_empty_title") == "No events yet", "empty Events copy is incorrect")
-        maximum_empty_height = max(200, 200 * int(case.get("font_percent", 100)) / 100)
-        base._require(150 <= int(state.get("event_empty_height", 0)) <= maximum_empty_height, "empty Events state is not compact at the configured text size")
+        base._require(state.get("event_empty_title") == "No upcoming events", "empty Events copy is incorrect")
+        base._require(
+            int(state.get("event_empty_height", 0)) >= 378 and state["visible_target"]["fully_visible"],
+            "Empty Events illustration or action is clipped",
+        )
         base._require(state.get("visible_add_event_cta_count") == 1, "empty Events state does not expose exactly one Add event action")
         base._require(state.get("event_header_add_visible") is False, "empty Events state exposes a duplicate page-header Add event action")
         base._require(state.get("event_toolbar_add_visible") is False, "empty Events state exposes the populated-list Add event action")
@@ -2933,7 +2947,7 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
             base._require(state.get("event_header_add_visible") is False, "populated Events still exposes the empty-state-only header Add event action")
             base._require(state.get("event_toolbar_add_visible") is True, "populated Events hides its list-toolbar Add event action")
         if int(state.get("event_active_count", 0)):
-            base._require(50 <= int(state.get("event_row_height", 0)) <= 56, "Event rows escaped their compact 52px target")
+            base._require(80 <= int(state.get("event_row_height", 0)) <= 96, "Event rows escaped their three-line target")
     if special == "events-populated":
         base._require(state.get("event_active_count") == 2, "populated Events state is incomplete")
     if special == "event-editor-open":
@@ -2964,7 +2978,7 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
         base._require(state.get("event_result_summary") == "1 matching event", "Events result summary is incorrect")
     if special == "events-no-results":
         base._require(state.get("event_search") == "Pediatrics" and state.get("event_active_count") == 0, "Events no-results search is incorrect")
-        base._require(state.get("event_empty_title") == "No events match “Pediatrics”.", "Events no-results copy is incorrect")
+        base._require(state.get("event_empty_title") == "No matching events", "Events no-results copy is incorrect")
     if special == "events-archived":
         base._require(state.get("event_tab") == 1 and state.get("event_archived_count") == 1, "Archived Events state is incorrect")
     if special in {"bible-short", "bible-long", "bible-custom-valid"}:
@@ -3025,7 +3039,7 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
             "Future due indicator switch is not visible in its assigned capture",
         )
     if special == "advanced-appearance":
-        base._require(bool(state.get("advanced_appearance_expanded")), "Advanced appearance did not expand")
+        base._require(bool(state.get("glass_controls_enabled")), "Sapphire display controls are missing or disabled")
         base._require(
             state.get("appearance_preset") == "Sapphire Glass",
             "Advanced appearance is not visibly bound to Sapphire Glass",
@@ -3056,7 +3070,7 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
             "the long Event title is neither fully rendered nor tooltip-backed when elided",
         )
     if special == "dirty":
-        base._require(bool(state.get("discard_visible")), "dirty Settings does not expose Discard changes")
+        base._require(bool(state.get("discard_visible")) and bool(state.get("discard_enabled")), "dirty Settings does not expose Discard changes")
         base._require(bool(state.get("save_enabled")), "dirty Settings does not enable Save")
         expected_count = int(state.get("expected_unsaved_count", 0))
         base._require(
@@ -3072,7 +3086,7 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
             "dirty Settings lacks its amber warning indicator",
         )
     if special == "discard":
-        base._require(not bool(state.get("discard_visible")), "Discard did not restore the saved baseline")
+        base._require(not bool(state.get("discard_enabled")) and not state.get("has_unsaved_changes"), "Discard did not restore the saved baseline")
         base._require(not bool(state.get("save_enabled")), "Save remains enabled after Discard")
         base._require(state.get("status") == "Changes discarded", "Discard confirmation is missing")
     if special == "close-confirmation":
@@ -3105,7 +3119,7 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
         )
     if special == "save-success":
         base._require("Saved" in str(state.get("status")), "successful save did not update the baseline/status")
-        base._require(not bool(state.get("discard_visible")), "successful save remains dirty")
+        base._require(not bool(state.get("discard_enabled")) and not state.get("has_unsaved_changes"), "successful save remains dirty")
         base._require(not bool(state.get("save_enabled")), "Save remains enabled after success")
         base._require(
             state.get("status_indicator_state") == "saved",
@@ -3147,7 +3161,7 @@ def _validate_settings_state(case: Mapping[str, Any], state: Mapping[str, Any]) 
         )
         base._require(
             not bool(state.get("save_enabled"))
-            and not bool(state.get("discard_visible")),
+            and not bool(state.get("discard_enabled")),
             "restarted Settings is not clean",
         )
         base._require(
@@ -3934,7 +3948,7 @@ def _structured_settings_case_matrix() -> list[dict[str, Any]]:
     spec = CAPTURE_PLAN.structured_settings_layout()
     work_area = list(spec["work_area_logical"])
     page_fixtures: dict[str, tuple[str, dict[str, Any]]] = {
-        "appearance": ("advanced-appearance", {"kind": "widget", "attribute": "appearance_advanced", "scroll": "bottom"}),
+        "appearance": ("advanced-appearance", {"kind": "widget", "attribute": "appearance_card", "scroll": "bottom"}),
         "calendar": ("future-on", {"kind": "widget", "attribute": "calendar_range_card"}),
         "bible_display": ("", {"kind": "widget", "attribute": "bible_appearance_preview"}),
         "dashboard": (
@@ -3969,7 +3983,7 @@ def _structured_settings_case_matrix() -> list[dict[str, Any]]:
             "about-bottom",
             {
                 "kind": "widget",
-                "attribute": "about_recovery_card",
+                "attribute": "recovery_export",
                 "scroll": "bottom",
             },
         ),
@@ -4134,6 +4148,12 @@ def _assert_scoped_settings_resets(dialog: SettingsDialog) -> None:
         later_edit: Callable[[], None] | None = None,
         undo_checks: Mapping[str, Callable[[], bool]] | None = None,
     ) -> None:
+        page = {
+            "study_metrics": "dashboard", "local_data": "dashboard",
+            "calendar_display": "calendar", "calendar_range": "calendar",
+            "bible_appearance": "bible_display", "bible_rotation": "bible_display",
+        }.get(scope, scope)
+        dialog.open_page(page)
         stage()
         dialog._sync_draft()
         QApplication.processEvents()
@@ -4195,7 +4215,7 @@ def _assert_scoped_settings_resets(dialog: SettingsDialog) -> None:
                 == int(defaults["study"]["retention_target"]),
             },
             prechecks={
-                "invalid input exposes Reset": lambda: not dialog.study_metrics_card.reset_button.isHidden(),
+                "invalid input exposes Reset": lambda: not dialog.section_resets["dashboard"].isHidden(),
             },
         )
 
@@ -4236,7 +4256,7 @@ def _assert_scoped_settings_resets(dialog: SettingsDialog) -> None:
                 == QDate.currentDate(),
             },
             prechecks={
-                "invalid forecast exposes Reset": lambda: not dialog.calendar_range_card.reset_button.isHidden(),
+                "invalid forecast exposes Reset": lambda: not dialog.section_resets["calendar"].isHidden(),
             },
         )
 
@@ -4268,7 +4288,7 @@ def _assert_scoped_settings_resets(dialog: SettingsDialog) -> None:
                 == int(str(defaults["bible"]["font_size"]).replace("px", "")),
             },
             prechecks={
-                "invalid verse size exposes Reset": lambda: not dialog.bible_display_card.reset_button.isHidden(),
+                "invalid verse size exposes Reset": lambda: not dialog.section_resets["bible_verse"].isHidden(),
             },
         )
 

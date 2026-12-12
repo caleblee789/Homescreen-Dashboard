@@ -39,6 +39,13 @@ The dashboard bundles the unmodified Inter variable font by The Inter Project
 Authors (https://github.com/rsms/inter). Its SIL Open Font License 1.1 and
 copyright notice are included in `web/Inter-LICENSE.txt`.
 
+## Source Serif 4 and icons
+
+The unmodified Source Serif 4 Regular font by Adobe (https://github.com/adobe-fonts/source-serif)
+is included under the SIL Open Font License 1.1 in `web/SourceSerif4-LICENSE.txt`.
+The dashboard and Settings use Lucide icons (https://lucide.dev). Their ISC and
+MIT notices are included in `assets/Lucide-LICENSE.txt`.
+
 ## Legacy source acknowledgements
 
 The product behavior was also informed by the locally supplied New Cards Counter,

@@ -11,21 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class PackageReleaseContractTests(unittest.TestCase):
     def test_allowlist_is_the_exact_package_contract(self) -> None:
-        self.assertEqual(
-            tuple(build.PACKAGE_FILES),
-            (
-                "__init__.py", "analytics.py", "insights.py", "config.json",
-                "config.md", "config_schema.py", "controller.py",
-                "default_verses.json", "LICENSE.txt", "manifest.json",
-                "migration.py", "models.py", "README.md", "CHANGELOG.md",
-                "renderer.py", "settings.py", "shared_addon_menu.py", "settings_model.py", "themes.py",
-                "THIRD_PARTY_NOTICES.md", "ui_primitives.py", "verse.py",
-                "web/dashboard.css", "web/dashboard.js", "web/streak-flame.svg", "web/settings.svg", "web/today-badge.svg",
-                "web/InterVariable.woff2", "web/Inter-LICENSE.txt", "user_files/README.txt",
-                "assets/buy_me_a_coffee.png",
-            ),
-        )
-        self.assertEqual(len(build.PACKAGE_FILES), 31)
+        members = set(build.PACKAGE_FILES)
+        self.assertEqual(len(members), build.EXPECTED_PACKAGE_MEMBER_COUNT)
+        self.assertEqual(len(members), len(build.PACKAGE_FILES))
+        for directory in ("web", "assets/icons"):
+            expected = {path.relative_to(ROOT).as_posix() for path in (ROOT / directory).iterdir()
+                        if path.suffix in {".woff2", ".txt", ".png", ".svg", ".js", ".css"}}
+            self.assertEqual({name for name in members if name.startswith(directory + "/")}, expected)
         self.assertFalse(set(build.PACKAGE_FILES) & build.DEFERRED_SOURCE_FILES)
         self.assertFalse(any(name.startswith("_vendor/") for name in build.PACKAGE_FILES))
 

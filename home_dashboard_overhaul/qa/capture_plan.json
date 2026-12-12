@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release": "1.9.2",
+  "release": "1.10.0",
   "reference_date": "2026-08-23",
   "authority_files": {
     "surface_manifest": "calendar_surface_manifest_1_8_7.json",
@@ -64,7 +64,7 @@
     {
       "id": "full",
       "description": "Complete release contract across every production and Settings state.",
-      "output_directory": "hdo-release-evidence-1.9.2",
+      "output_directory": "hdo-release-evidence-1.10.0",
       "families": [
         "production-palettes",
         "production-core",
@@ -82,7 +82,7 @@
     {
       "id": "settings",
       "description": "Native Settings acceptance across six pages and both Bible views, including minimum-size, light/dark and restart persistence.",
-      "output_directory": "hdo-settings-evidence-1.9.2",
+      "output_directory": "hdo-settings-evidence-1.10.0",
       "families": [
         "settings-pages",
         "settings-contract",
@@ -106,7 +106,7 @@
     {
       "id": "wide-100",
       "description": "True-full-screen wide production and Settings coverage at 100 percent text.",
-      "output_directory": "hdo-wide-100-evidence-1.9.2",
+      "output_directory": "hdo-wide-100-evidence-1.10.0",
       "families": [
         "production-palettes",
         "production-core",
@@ -661,7 +661,7 @@
           "caption": "About & support \u00b7 backup and export at page bottom",
           "visible_target": {
             "kind": "widget",
-            "attribute": "about_recovery_card",
+            "attribute": "recovery_export",
             "scroll": "bottom"
           }
         },
@@ -694,10 +694,10 @@
           "page": "appearance",
           "special": "advanced-appearance",
           "sheet_group": "settings-appearance-widths",
-          "caption": "Appearance \u00b7 expanded Sapphire advanced appearance fields",
+          "caption": "Appearance \u00b7 Sapphire card opacity and background blur",
           "visible_target": {
             "kind": "widget",
-            "attribute": "appearance_advanced"
+            "attribute": "appearance_card"
           }
         },
         {
@@ -815,7 +815,7 @@
           "caption": "HOST-LIGHT \u00b7 DASHBOARD-DARK",
           "visible_target": {
             "kind": "widget",
-            "attribute": "appearance_controls"
+            "attribute": "appearance_card"
           }
         },
         {
@@ -827,7 +827,7 @@
           "caption": "HOST-DARK \u00b7 DASHBOARD-DARK",
           "visible_target": {
             "kind": "widget",
-            "attribute": "appearance_controls"
+            "attribute": "appearance_card"
           }
         },
         {
@@ -1088,7 +1088,7 @@
           "caption": "Controlled restart \u00b7 saved values, geometry, and clean footer",
           "visible_target": {
             "kind": "widget",
-            "attribute": "appearance_controls"
+            "attribute": "appearance_card"
           }
         }
       ]

@@ -1,6 +1,6 @@
 {
   "schema_version": 4,
-  "release": "1.9.2",
+  "release": "1.10.0",
   "authority": "native-exact-package-settings-and-deck-browser",
   "palette_ids_by_theme": {
     "Sapphire Glass": [
@@ -301,7 +301,7 @@
   "statistics_accuracy_cases": [
     {
       "id": "PROD-STATS-WIDE-MONTH",
-      "layout": "fixed-2x2",
+      "layout": "progress-and-summary",
       "view": "month",
       "root_width": 1200,
       "calendar_width_target": 748,
@@ -309,7 +309,7 @@
     },
     {
       "id": "PROD-STATS-WIDE-YEAR",
-      "layout": "fixed-2x2",
+      "layout": "progress-and-summary",
       "view": "year",
       "root_width": 1200,
       "calendar_width_target": 748,
@@ -317,44 +317,45 @@
     },
     {
       "id": "PROD-STATS-INTERMEDIATE",
-      "layout": "fixed-2x2",
+      "layout": "progress-and-summary",
       "view": "month",
-      "root_width": 1200
+      "root_width": 1159
     },
     {
       "id": "PROD-STATS-NARROW",
-      "layout": "fixed-2x2",
+      "layout": "stacked",
       "view": "month",
-      "root_width": 1200
+      "root_width": 588
     }
   ],
   "dashboard_layout_contract": {
-    "root_width_rule": "1200px",
+    "root_width_rule": "min(1200px, 100% - 32px)",
     "rendered_deck_gap_range": [
-      28,
-      30
+      30,
+      32
     ],
-    "addon_top_margin_target": 30,
+    "addon_top_margin_target": 32,
     "desktop_columns": [
       "minmax(0, 1fr)",
       "436px"
     ],
     "desktop_column_gap": 16,
     "rail_gap": 12,
-    "summary_grid_minimum_height": 432,
+    "summary_grid_minimum_height": 476,
     "summary_grid_shape": [
-      2,
+      1,
       2
     ],
     "summary_card_minimum_width": 212,
     "summary_card_padding": [
-      15,
-      15,
-      15
+      17,
+      16,
+      17,
+      18
     ],
     "metric_column_gap": 6,
     "metric_minimum_visible_gap": 6,
-    "horizontal_scroll_owner": "document",
+    "horizontal_scroll_owner": "calendar-if-needed",
     "fixed_metric_columns": 2,
     "month_bottom_alignment": {
       "calendar_to_bible_tolerance": null
@@ -364,35 +365,35 @@
     },
     "year_heatmap": {
       "wide_cell_size": 10,
-      "gap": 2,
+      "gap": 2.5,
       "usable_width_percent_range": [
-        85,
-        90
+        94,
+        100
       ],
-      "sizing": "fixed-shell-square",
+      "sizing": "fluid-square",
       "minimum_width_floor": "none",
-      "internal_horizontal_scrolling": false
+      "internal_horizontal_scrolling": true
     }
   },
   "statistics_quality_assertions": [
-    "exact-requested-row-order-in-all-four-statistics-cards",
+    "progress-and-session-followed-by-week-and-lifetime",
     "initial-cards-due-matches-the-progress-denominator",
     "fixed-seven-period-average-cards-per-day-rounded-half-up",
     "no-visible-again-rate-cards-completed-or-study-days",
     "initial-live-refresh-fixed-layout-and-restart-parity",
-    "equal-2x2-card-geometry-with-12px-gaps",
-    "right-aligned-single-line-values-with-at-least-8px-label-separation",
-    "long-statistics-values-fit-without-wrap-clip-overlap-ellipsis-or-font-reduction"
+    "full-width-progress-and-paired-history-with-12px-gaps",
+    "right-aligned-summary-values-with-6px-minimum-gap",
+    "long-statistics-values-wrap-between-label-and-value-without-clipping"
   ],
   "dashboard_quality_assertions": [
     "centered-1200px-shell-with-16px-minimum-side-insets",
-    "single-owner-28-to-30px-rendered-deck-gap",
+    "single-owner-32px-top-spacing",
     "aligned-calendar-and-top-summary-card-edges",
-    "month-and-year-shared-split-footer-with-verse-and-separated-event",
-    "year-footer-content-height-with-embedded-verse-and-metrics-only-rail",
+    "month-and-year-date-actions-and-event-context",
+    "separate-reading-card-below-the-calendar",
     "year-heatmap-at-least-85-percent-wide-with-square-complete-cells",
-    "document-horizontal-scroll-without-component-overflow",
-    "no-internal-dashboard-scrollbars",
+    "responsive-one-column-layout-on-narrow-windows",
+    "only-year-grid-scrolls-horizontally-at-small-widths",
     "month-year-switch-preserves-horizontal-shell-and-rail-geometry",
     "native-deck-area-and-bottom-actions-unobstructed"
   ],
@@ -401,7 +402,7 @@
     "every-png-sample-matches-live-settings-surface",
     "standard-parented-dialog-in-anki-full-screen-space",
     "native-qt-settings-without-webengine",
-    "184px-sidebar-and-small-screen-only-single-line-tab-row",
+    "224px-sidebar-and-compact-section-selector",
     "timer-free-sidebar-page-switching",
     "legacy-calendar-card-clean-top-alignment",
     "about-version-support-privacy-legal-backup-recovery",
@@ -412,7 +413,7 @@
     "macos-fullscreen-menu-and-dashboard-gear-open-without-desktop-space-switch",
     "selection-primary-and-secondary-text-legible",
     "settings-theme-follows-anki-not-dashboard-mode",
-    "compact-five-step-calendar-palette-and-live-bible-appearance-previews-only-no-embedded-dashboard-preview"
+    "six-level-ramps-calendar-sample-and-live-verse-preview"
   ],
   "required_native_platform_profiles": [
     {
@@ -486,21 +487,21 @@
       "id": "PROD-FIXED-WIDE",
       "viewport_width": 1440,
       "root_width": 1200,
-      "layout": "fixed-2x2",
+      "layout": "progress-and-summary",
       "view": "month"
     },
     {
       "id": "PROD-FIXED-OVERFLOW",
       "viewport_width": 1191,
-      "root_width": 1200,
-      "layout": "fixed-2x2",
+      "root_width": 1159,
+      "layout": "progress-and-summary",
       "view": "month"
     },
     {
       "id": "PROD-FIXED-NARROW",
       "viewport_width": 620,
-      "root_width": 1200,
-      "layout": "fixed-2x2",
+      "root_width": 588,
+      "layout": "stacked",
       "view": "month"
     }
   ]

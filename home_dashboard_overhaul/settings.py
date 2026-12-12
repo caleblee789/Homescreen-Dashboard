@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime
+from functools import lru_cache
 import html as html_module
 import json
 from pathlib import Path
@@ -34,14 +35,17 @@ from aqt.qt import (
     QEventLoop,
     QFileDialog,
     QFrame,
+    QFontDatabase,
     QFontMetrics,
+    QLinearGradient,
+    QPainterPath,
+    QRectF,
     QFont,
     QFontComboBox,
     QFormLayout,
     QGridLayout,
     QHeaderView,
     QHBoxLayout,
-    QInputDialog,
     QIntValidator,
     QIcon,
     QKeySequence,
@@ -85,14 +89,12 @@ from aqt.qt import (
     pyqtSignal,
 )
 
-from .config_schema import normalize_config
 from .settings_model import (
     SECTION_LABELS,
     SETTINGS_DEFAULT_SIZE,
     SETTINGS_MINIMUM_SIZE,
     SETTINGS_GEOMETRY_VERSION,
     SETTINGS_PREVIOUS_GEOMETRY_VERSION,
-    SETTINGS_SMALL_SCREEN_MARGIN,
     SettingsDraft,
     clamp_window_geometry,
     font_family_value,
@@ -163,23 +165,19 @@ SETTINGS_PREVIOUS_GEOMETRY_SCREEN_KEY = "home_dashboard_overhaul/settings_dialog
 SETTINGS_SHELL_MAX_WIDTH = 1264
 SETTINGS_PAGE_MAX_WIDTH = 1080
 SETTINGS_ABOUT_MAX_WIDTH = 1080
-SETTINGS_SIDEBAR_WIDTH = 184
+SETTINGS_SIDEBAR_WIDTH = 224
 # Keep the sidebar throughout the supported sizes. Constrained screens use a
 # labelled section selector rather than squeezing six destinations into tabs.
 SETTINGS_COMPACT_BODY_WIDTH = 860
-SETTINGS_TWO_COLUMN_CONTENT_WIDTH = 760
-SETTINGS_HEADER_HEIGHT = 72
-SETTINGS_FOOTER_MIN_HEIGHT = 56
-EVENT_TAB_STRIP_MIN_HEIGHT = 44
-EVENT_TAB_FONT_VERTICAL_PADDING = 18
-EVENT_TAB_PANEL_VERTICAL_CHROME = 4
+SETTINGS_HEADER_HEIGHT = 104
+SETTINGS_FOOTER_MIN_HEIGHT = 72
 SETTINGS_SPACING = {
     "tight": 4,
     "control": 8,
     "related": 12,
     "card": 16,
     "compact_page": 20,
-    "page": 24,
+    "page": 32,
     "section": 32,
 }
 
@@ -225,34 +223,7 @@ def _palette_tokens() -> Dict[str, str]:
     application = QApplication.instance()
     palette = application.palette() if application is not None else mw.palette()
     window = getattr(palette, "window")().color()
-    source = _settings_palette_source(window.lightness() < 128)
-    return {
-        "window": source["ui_bg"],
-        "sidebar": source["ui_sidebar"],
-        "base": source["ui_surface"],
-        "verse_card": source["ui_surface"],
-        "alternate": source["ui_surface_raised"],
-        "accent_soft": source["ui_accent_soft"],
-        "hover": source["ui_surface_hover"],
-        "text": source["ui_text_primary"],
-        "secondary": source["ui_text_secondary"],
-        "muted": source["ui_text_muted"],
-        "button": source["ui_surface_raised"],
-        "button_text": source["ui_text_primary"],
-        "border": source["ui_border"],
-        "border_strong": source["ui_border_strong"],
-        "highlight": source["ui_accent"],
-        "highlight_hover": source["ui_accent_hover"],
-        "highlight_pressed": source["ui_accent_pressed"],
-        "highlight_text": source["ui_accent_ink"],
-        "focus": source["ui_accent_hover"],
-        "disabled": source["ui_text_muted"],
-        "success": source["ui_success"],
-        "warning": source["ui_warning"],
-        "danger": source["ui_danger"],
-        "danger_bg": source["ui_surface_hover"],
-        "overlay": source["ui_overlay"],
-    }
+    return _theme_tokens(anki_dark=window.lightness() < 128)
 
 
 def _theme_tokens(
@@ -266,6 +237,8 @@ def _theme_tokens(
     source = _settings_palette_source(bool(anki_dark))
     return {
         "window": source["ui_bg"],
+        "well": source["ui_well"],
+        "segment": source["ui_segment"],
         "sidebar": source["ui_sidebar"],
         "base": source["ui_surface"],
         "verse_card": source["ui_surface"],
@@ -310,12 +283,6 @@ def _color_contrast(left: str, right: str) -> float:
     return (high + .05) / (low + .05)
 
 
-def _foreground_for(background: str) -> str:
-    light = QColor(Qt.GlobalColor.white).name()
-    dark = QColor(Qt.GlobalColor.black).name()
-    return light if _color_contrast(light, background) >= _color_contrast(dark, background) else dark
-
-
 def _settings_style(
     config: Optional[Mapping[str, Any]] = None,
     anki_dark: Optional[bool] = None,
@@ -342,9 +309,26 @@ QWidget#HomeDashboardSettings QTabBar#CompactSettingsNav::tab:hover:!selected {{
 QWidget#HomeDashboardSettings QTabBar#CompactSettingsNav::tab:selected {{ background: {accent_soft}; border-color: {border_strong}; border-bottom-color: {highlight}; color: {text}; font-weight: 650; }}
 QWidget#HomeDashboardSettings QScrollArea {{ background: transparent; border: 0; }}
 QWidget#HomeDashboardSettings QWidget#SettingsPage {{ background: transparent; border: 0; }}
+QWidget#HomeDashboardSettings QWidget#VersionPanel {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 {accent_soft},stop:1 {base}); border: 1px solid {border_strong}; border-radius: 12px; }}
+QWidget#HomeDashboardSettings QPushButton#SupportLink {{ min-height: 68px; background: transparent; border: 1px solid transparent; padding: 0; text-align: left; }}
+QWidget#HomeDashboardSettings QPushButton#SupportLink:hover {{ background: {hover}; }}
+QWidget#HomeDashboardSettings QPushButton#SupportLink:focus {{ border-color: {focus}; }}
 QWidget#HomeDashboardSettings QWidget#SettingsCard {{ background: {base}; border: 1px solid {border}; border-radius: 12px; }}
 QWidget#HomeDashboardSettings QWidget#SettingsSubsection {{ background: transparent; border: 0; }}
-QWidget#HomeDashboardSettings QWidget#SettingsHeader {{ background: {window}; border: 0; border-bottom: 1px solid {border}; }}
+QWidget#HomeDashboardSettings QWidget#SettingsHeader {{ background: {window}; border: 0; }}
+QWidget#HomeDashboardSettings QLabel#BrandSubtitle {{ color: {secondary}; }}
+QWidget#HomeDashboardSettings QFrame#InsetDivider {{ background: {border}; border: 0; }}
+QWidget#HomeDashboardSettings QLineEdit#SettingsSearch {{ background: {well}; border: 1px solid {border_strong}; padding: 0 8px; }}
+QWidget#HomeDashboardSettings QLineEdit#SettingsSearch:focus {{ border-color: {highlight}; }}
+QWidget#HomeDashboardSettings QPushButton#HeaderClose {{ background: {base}; border: 1px solid {border}; margin: 0; padding: 0; min-height: 30px; }}
+QWidget#HomeDashboardSettings QPushButton#HeaderClose:hover {{ background: {hover}; border-color: {highlight}; }}
+QWidget#HomeDashboardSettings QPushButton#AboutLink {{ background: transparent; color: {secondary}; border: 1px solid transparent; text-align: left; padding: 0 12px; font-weight: 500; }}
+QWidget#HomeDashboardSettings QPushButton#AboutLink:checked {{ background: {accent_soft}; color: {highlight}; }}
+QWidget#HomeDashboardSettings QPushButton#AboutLink:hover {{ background: {hover}; }}
+QWidget#HomeDashboardSettings QPushButton#AboutLink:focus {{ border-color: {focus}; }}
+QWidget#HomeDashboardSettings QPushButton#StepButton {{ background: transparent; border: 0; padding: 0; min-height: 28px; }}
+QWidget#HomeDashboardSettings QPushButton#StepButton:hover {{ background: {hover}; }}
+QWidget#HomeDashboardSettings QPushButton#StepButton:focus {{ border: 1px solid {focus}; }}
 QWidget#HomeDashboardSettings QLabel#GlobalTitle {{ font-weight: 650; color: {text}; }}
 QWidget#HomeDashboardSettings QLabel#SidebarVersion {{ color: {muted}; }}
 QWidget#HomeDashboardSettings QLabel#PageTitle {{ font-weight: 600; color: {text}; }}
@@ -355,7 +339,7 @@ QWidget#HomeDashboardSettings QLabel#FieldHelp {{ color: {muted}; }}
 QWidget#HomeDashboardSettings QWidget#SettingsRow {{ background: transparent; border: 0; }}
 QWidget#HomeDashboardSettings QWidget#AboutDefinitionList {{ background: transparent; border: 0; }}
 QWidget#HomeDashboardSettings QFrame#AboutDivider {{ color: {border}; }}
-QWidget#HomeDashboardSettings QWidget#ActionBar {{ background: {alternate}; border-top: 1px solid {border}; border-radius: 0; }}
+QWidget#HomeDashboardSettings QWidget#ActionBar {{ background: {window}; border-top: 1px solid {border}; border-radius: 0; }}
 QWidget#HomeDashboardSettings QWidget#UndoToast {{ background: {alternate}; border: 1px solid {highlight}; border-radius: 8px; }}
 QWidget#HomeDashboardSettings QWidget#ContextualActionGroup {{ background: transparent; border: 0; }}
 QWidget#HomeDashboardSettings QLabel#FooterStatus {{ color: {muted}; font-weight: 600; }}
@@ -370,27 +354,23 @@ QWidget#HomeDashboardSettings QWidget#SaveErrorPanel {{ background: {base}; bord
 QWidget#HomeDashboardSettings QLabel#InlineSaveError {{ color: {danger}; }}
 QWidget#HomeDashboardSettings QLabel#WarningText {{ color: {warning}; }}
 QWidget#HomeDashboardSettings QLabel#WarningText[state="error"] {{ color: {danger}; }}
-QWidget#HomeDashboardSettings QPushButton#ChoiceCardButton {{ background: {alternate}; border: 1px solid {border}; border-radius: 8px; color: {text}; text-align: left; padding: 10px 10px 10px 34px; }}
-QWidget#HomeDashboardSettings QPushButton#ChoiceCardButton[palette="true"] {{ padding: 10px 10px 30px; }}
-QWidget#HomeDashboardSettings QPushButton#ChoiceCardButton:hover {{ background: {hover}; border-color: {highlight}; }}
-QWidget#HomeDashboardSettings QPushButton#ChoiceCardButton:checked {{ background: {accent_soft}; border-color: {highlight}; color: {highlight}; }}
-QWidget#HomeDashboardSettings QPushButton#ChoiceCardButton:focus {{ border: {focus_ring}px solid {focus}; }}
-QWidget#HomeDashboardSettings QPushButton#ChoiceCardButton:disabled {{ color: {muted}; border-color: {border}; }}
-QWidget#HomeDashboardSettings QWidget#SegmentedControl {{ background: {alternate}; border: 1px solid {border}; border-radius: 8px; }}
-QWidget#HomeDashboardSettings QPushButton#SegmentButton {{ background: transparent; border: 0; border-right: 1px solid {border}; border-radius: 0; margin: 0; min-height: 32px; padding: 0 12px; }}
-QWidget#HomeDashboardSettings QPushButton#SegmentButton[last="true"] {{ border-right: 0; }}
+QWidget#HomeDashboardSettings QPushButton#ChoiceCardButton {{ background: transparent; border: 0; padding: 0; margin: 0; }}
+QWidget#HomeDashboardSettings QWidget#SegmentedControl {{ background: {well}; border: 0; border-radius: 9px; }}
+QWidget#HomeDashboardSettings QPushButton#SegmentButton {{ background: transparent; color: {secondary}; border: 1px solid transparent; border-radius: 6px; margin: 0; min-height: 26px; padding: 0 8px; }}
 QWidget#HomeDashboardSettings QPushButton#SegmentButton:hover:!checked {{ background: {hover}; }}
-QWidget#HomeDashboardSettings QPushButton#SegmentButton:pressed {{ background: {highlight_pressed}; color: {highlight_text}; }}
-QWidget#HomeDashboardSettings QPushButton#SegmentButton:checked {{ background: {accent_soft}; border: 1px solid {highlight}; color: {text}; font-weight: 650; }}
-QWidget#HomeDashboardSettings QPushButton#SegmentButton:focus {{ border: 2px solid {focus}; }}
+QWidget#HomeDashboardSettings QPushButton#SegmentButton:checked {{ background: {segment}; color: {text}; font-weight: 600; }}
+QWidget#HomeDashboardSettings QPushButton#SegmentButton:focus {{ border-color: {focus}; }}
 QWidget#HomeDashboardSettings QPushButton#SettingsSwitch {{ background: transparent; border: 0; margin: 0; min-height: 34px; min-width: 44px; max-height: 34px; max-width: 44px; padding: 0; }}
-QWidget#HomeDashboardSettings QPushButton#LinkButton {{ background: transparent; border: 0; color: {highlight}; min-height: 32px; padding: 0 8px; }}
+QWidget#HomeDashboardSettings QPushButton#LinkButton {{ background: transparent; border: 1px solid transparent; color: {secondary}; min-height: 30px; padding: 0 2px; }}
+QWidget#HomeDashboardSettings QPushButton#LinkButton:hover {{ background: {hover}; color: {highlight}; }}
+QWidget#HomeDashboardSettings QPushButton#LinkButton:focus {{ border-color: {focus}; }}
+QWidget#HomeDashboardSettings QPushButton#LinkButton:disabled {{ color: {muted}; background: transparent; border: 1px solid transparent; }}
 QWidget#HomeDashboardSettings QLineEdit,
 QWidget#HomeDashboardSettings QComboBox,
 QWidget#HomeDashboardSettings QSpinBox,
 QWidget#HomeDashboardSettings QDoubleSpinBox,
 QWidget#HomeDashboardSettings QDateEdit {{
-  background: {alternate}; border: 1px solid {border}; border-radius: 8px; color: {text}; min-height: {visual_chrome}px; margin: {focus_offset}px 0; padding: 0 8px;
+  background: {alternate}; border: 1px solid {border_strong}; border-radius: 7px; color: {text}; min-height: 32px; margin: 0; padding: 0 12px;
 }}
 QWidget#HomeDashboardSettings QPlainTextEdit,
 QWidget#HomeDashboardSettings QListWidget#ManagerList,
@@ -406,10 +386,12 @@ QWidget#HomeDashboardSettings QPlainTextEdit:focus,
 QWidget#HomeDashboardSettings QListWidget#ManagerList:focus,
 QWidget#HomeDashboardSettings QTreeWidget#ManagerTree:focus {{ border: {focus_ring}px solid {focus}; }}
 QWidget#HomeDashboardSettings QLineEdit[invalid="true"] {{ border: 2px solid {danger}; }}
-QWidget#HomeDashboardSettings QWidget#SuffixNumberField {{ background: {alternate}; border: 1px solid {border}; border-radius: 8px; min-height: 34px; }}
-QWidget#HomeDashboardSettings QLineEdit#SuffixNumberEditor {{ background: transparent; border: 0; margin: 0; min-height: 34px; padding: 0 4px 0 8px; }}
-QWidget#HomeDashboardSettings QLabel#NumberSuffix {{ color: {secondary}; padding: 0 8px 0 2px; }}
-QWidget#HomeDashboardSettings QSpinBox#ValueBadge {{ background: {alternate}; border: 1px solid {border}; color: {secondary}; }}
+QWidget#HomeDashboardSettings QWidget#SuffixNumberField {{ background: {alternate}; border: 1px solid {border_strong}; border-radius: 7px; }}
+QWidget#HomeDashboardSettings QLineEdit#SuffixNumberEditor {{ background: transparent; border: 0; margin: 0; min-height: 26px; padding: 0; font-weight: 600; }}
+QWidget#HomeDashboardSettings QLineEdit#SuffixNumberEditor:focus {{ border: 1px solid {focus}; }}
+QWidget#HomeDashboardSettings QLineEdit#SuffixNumberEditor[invalid="true"] {{ border: 1px solid {danger}; }}
+QWidget#HomeDashboardSettings QLabel#NumberSuffix {{ color: {text}; padding: 0 0 0 1px; font-weight: 600; }}
+QWidget#HomeDashboardSettings QSpinBox#ValueBadge {{ background: {alternate}; border: 1px solid {border_strong}; color: {text}; padding: 0 3px; min-height: 30px; font-weight: 600; }}
 QWidget#HomeDashboardSettings QComboBox QAbstractItemView,
 QWidget#HomeDashboardSettings QTreeWidget#ManagerTree::item {{ background: {base}; border-bottom: 1px solid {alternate}; color: {text}; padding: 4px 5px; }}
 QWidget#HomeDashboardSettings QTreeWidget#ManagerTree QHeaderView::section {{ background: {alternate}; border: 0; border-bottom: 1px solid {border}; color: {text}; font-weight: 700; padding: 4px 6px; }}
@@ -419,25 +401,27 @@ QWidget#HomeDashboardSettings QComboBox::down-arrow {{ image: none; height: 0; w
 QWidget#HomeDashboardSettings QSpinBox::up-button,
 QWidget#HomeDashboardSettings QSpinBox::down-button {{ width: 30px; }}
 QWidget#HomeDashboardSettings QTreeWidget#ManagerTree::item:selected {{ background: transparent; color: {text}; }}
-QWidget#HomeDashboardSettings QWidget#EventRow {{ background: {base}; border: 0; border-bottom: 1px solid {border}; border-radius: 0; }}
+QWidget#HomeDashboardSettings QWidget#EventRow {{ background: {base}; border: 0; border-radius: 7px; }}
 QWidget#HomeDashboardSettings QWidget#EventRow:hover {{ background: {hover}; }}
-QWidget#HomeDashboardSettings QWidget#EventRow[pressed="true"] {{ background: {accent_soft}; }}
-QWidget#HomeDashboardSettings QLabel#EventRowTitle {{ color: {text}; font-weight: 650; }}
+QWidget#HomeDashboardSettings QLabel#EventRowTitle {{ color: {text}; }}
 QWidget#HomeDashboardSettings QLabel#EventRowMeta {{ color: {secondary}; }}
 QWidget#HomeDashboardSettings QPushButton#EventOverflowButton {{ background: transparent; border: 0; min-height: 32px; max-height: 32px; min-width: 32px; max-width: 32px; padding: 0; }}
 QWidget#HomeDashboardSettings QPushButton#IconButton {{ background: transparent; border: 0; min-height: 32px; max-height: 32px; min-width: 32px; max-width: 32px; padding: 0; }}
-QWidget#HomeDashboardSettings QListView#VerseLibraryView {{ background: {base}; border: 1px solid {border}; border-radius: 7px; color: {text}; }}
+QWidget#HomeDashboardSettings QListView#VerseLibraryView {{ background: {base}; border: 0; border-radius: 0; color: {text}; }}
 QWidget#HomeDashboardSettings QListView#VerseLibraryView::item {{ background: transparent; border: 0; }}
 QWidget#HomeDashboardSettings QCheckBox {{ min-height: {visual_chrome}px; margin: {focus_offset}px 0; }}
 QWidget#HomeDashboardSettings QCheckBox:focus {{ border: {focus_ring}px solid {focus}; border-radius: 6px; }}
 QWidget#HomeDashboardSettings QSlider:focus {{ border: {focus_ring}px solid {focus}; border-radius: 6px; }}
-QWidget#HomeDashboardSettings QSlider::groove:horizontal {{ background: {alternate}; border: 1px solid {border}; border-radius: 3px; height: 5px; }}
-QWidget#HomeDashboardSettings QSlider::handle:horizontal {{ background: {highlight}; border: 2px solid {base}; border-radius: 8px; height: 14px; margin: -6px 0; width: 14px; }}
-QWidget#HomeDashboardSettings QPushButton {{ background: {button}; border: 1px solid {border}; border-radius: 8px; color: {button_text}; min-height: 32px; margin: {focus_offset}px 0; padding: 0 12px; font-weight: 600; }}
+QWidget#HomeDashboardSettings QSlider::groove:horizontal {{ background: {border_strong}; border: 0; border-radius: 3px; height: 6px; }}
+QWidget#HomeDashboardSettings QSlider::sub-page:horizontal {{ background: {highlight}; border-radius: 3px; }}
+QWidget#HomeDashboardSettings QSlider::sub-page:horizontal:disabled {{ background: {border_strong}; }}
+QWidget#HomeDashboardSettings QSlider::handle:horizontal {{ background: {text}; border: 0; border-radius: 7px; height: 14px; margin: -4px 0; width: 14px; }}
+QWidget#HomeDashboardSettings QPushButton {{ background: {button}; border: 1px solid {border_strong}; border-radius: 8px; color: {button_text}; min-height: 32px; margin: 0; padding: 0 12px; font-weight: 600; }}
 QWidget#HomeDashboardSettings QPushButton:hover {{ border-color: {highlight}; background: {hover}; }}
 QWidget#HomeDashboardSettings QPushButton:pressed {{ background: {highlight_pressed}; border-color: {highlight_pressed}; color: {highlight_text}; }}
 QWidget#HomeDashboardSettings QPushButton:focus {{ border: {focus_ring}px solid {focus}; }}
-QWidget#HomeDashboardSettings QPushButton#PrimaryButton {{ background: {highlight}; border-color: {highlight}; color: {highlight_text}; font-weight: 750; }}
+QWidget#HomeDashboardSettings QPushButton#PrimaryButton {{ background: {highlight}; border-color: {highlight}; color: {highlight_text}; font-weight: 600; }}
+QWidget#HomeDashboardSettings QPushButton#PrimaryButton:hover {{ background: {highlight_hover}; border-color: {highlight_hover}; }}
 QWidget#HomeDashboardSettings QPushButton#PrimaryButton:disabled {{ background: {alternate}; border-color: {border}; color: {disabled}; }}
 QWidget#HomeDashboardSettings QPushButton#DangerButton {{ background: {danger_bg}; border-color: {danger}; color: {danger}; font-weight: 650; }}
 QWidget#HomeDashboardSettings QPushButton#DangerButton:disabled {{ background: {alternate}; border-color: {border}; color: {disabled}; }}
@@ -447,16 +431,21 @@ QWidget#HomeDashboardSettings QLabel#EmptyStateCopy {{ color: {muted}; }}
 QWidget#HomeDashboardSettings QLabel#EmptyState {{ background: {alternate}; border: 1px solid {border}; border-radius: 7px; color: {text}; padding: 8px 10px; }}
 QWidget#HomeDashboardSettings QLabel#InfoBanner {{ background: {accent_soft}; border: 1px solid {border_strong}; border-radius: 7px; color: {text}; padding: 10px 12px; }}
 QWidget#HomeDashboardSettings QLabel#SelectedVerseCard {{ background: {base}; border: 1px solid {border}; border-radius: 9px; color: {text}; padding: 11px 12px; }}
-QWidget#HomeDashboardSettings QWidget#BibleAppearancePreview {{ background: {alternate}; border: 1px solid {border}; border-radius: 8px; }}
 QWidget#HomeDashboardSettings QLabel#BiblePreviewReference {{ color: {secondary}; }}
 QWidget#HomeDashboardSettings QPushButton#DisclosureButton {{ background: transparent; border: 0; border-top: 1px solid {border}; border-radius: 0; color: {text}; font-weight: 650; min-height: 40px; padding: 0 4px; text-align: left; }}
 QWidget#HomeDashboardSettings QPushButton#DisclosureButton:hover {{ background: {hover}; border-top-color: {border}; }}
 QWidget#HomeDashboardSettings QPushButton#DisclosureButton:pressed {{ background: {accent_soft}; border-top-color: {border_strong}; color: {text}; }}
-QWidget#HomeDashboardSettings QWidget#EventTabs {{ background: {base}; border: 1px solid {border}; border-radius: 7px; }}
-QWidget#HomeDashboardSettings QTabBar#EventTabsBar {{ background: {alternate}; border: 0; border-bottom: 1px solid {border}; }}
-QWidget#HomeDashboardSettings QTabBar#EventTabsBar::tab {{ background: {alternate}; border: 1px solid {border}; border-bottom: 3px solid transparent; color: {secondary}; min-height: 36px; padding: 0 14px; }}
-QWidget#HomeDashboardSettings QTabBar#EventTabsBar::tab:selected {{ background: {accent_soft}; border-color: {border_strong}; border-bottom-color: {highlight}; color: {text}; font-weight: 650; }}
-QWidget#HomeDashboardSettings QWidget:disabled,
+QWidget#HomeDashboardSettings QTabBar#ViewTabs {{ background: {well}; border: 0; border-radius: 9px; }}
+QWidget#HomeDashboardSettings QTabBar#ViewTabs::tab {{ background: transparent; border: 1px solid transparent; border-radius: 6px; color: {secondary}; height: 28px; min-width: 42px; margin: 3px; padding: 0 16px; font-weight: 600; }}
+QWidget#HomeDashboardSettings QTabBar#ViewTabs::tab:selected {{ background: {segment}; color: {text}; }}
+QWidget#HomeDashboardSettings QTabBar#ViewTabs::tab:hover:!selected {{ background: {hover}; color: {text}; }}
+QWidget#HomeDashboardSettings QTabBar#ViewTabs::tab:selected:focus {{ border-color: {focus}; }}
+QWidget#HomeDashboardSettings QTreeWidget#EventTree {{ background: {base}; border: 1px solid transparent; color: {text}; padding: 0; }}
+QWidget#HomeDashboardSettings QTreeWidget#EventTree:focus {{ border-color: {highlight}; }}
+QWidget#HomeDashboardSettings QTreeWidget#EventTree::item {{ background: {base}; padding: 0; border: 0; }}
+QWidget#HomeDashboardSettings QWidget#EventTile {{ background: {accent_soft}; border-radius: 10px; }}
+QWidget#HomeDashboardSettings QLabel#PeriodLabel, QWidget#HomeDashboardSettings QLabel#Weekday {{ color: {highlight}; }}
+QWidget#HomeDashboardSettings QWidget:disabled {{ color: {disabled}; }}
 QWidget#HomeDashboardSettings QPushButton:disabled {{ background: {alternate}; color: {disabled}; border-color: {border}; }}
 """.format(**values)
 
@@ -469,26 +458,29 @@ def _editor_style(tokens: Optional[Mapping[str, str]] = None) -> str:
         focus_offset=str(FOCUS_RING_OFFSET_PX),
     )
     return """
-QDialog#HomeDashboardEditor {{ background: {window}; border: 1px solid {border_strong}; border-radius: 12px; color: {text}; }}
+QDialog#HomeDashboardEditor {{ background: {base}; border: 1px solid {border_strong}; border-radius: 12px; color: {text}; }}
 QDialog#HomeDashboardEditor QLabel {{ color: {text}; }}
-QDialog#HomeDashboardEditor QLabel#EditorHelp {{ color: {muted}; }}
+QDialog#HomeDashboardEditor QLabel#EditorHelp {{ color: {secondary}; }}
 QDialog#HomeDashboardEditor QLabel#EditorError {{ color: {danger}; }}
-QDialog#HomeDashboardEditor QLabel#PageTitle {{ color: {text}; font-weight: 750; }}
-QDialog#HomeDashboardEditor QWidget#EditorHeader {{ background: {window}; border: 0; border-bottom: 1px solid {border}; }}
+QDialog#HomeDashboardEditor QLabel#EventDiamond {{ color: {warning}; }}
+QDialog#HomeDashboardEditor QWidget#EditorHeader {{ background: {base}; border: 0; }}
 QDialog#HomeDashboardEditor QScrollArea#EditorScroll {{ background: transparent; border: 0; }}
-QDialog#HomeDashboardEditor QWidget#EditorBody {{ background: {window}; border: 0; }}
-QDialog#HomeDashboardEditor QWidget#EditorFooter {{ background: {alternate}; border: 0; border-top: 1px solid {border}; }}
+QDialog#HomeDashboardEditor QWidget#EditorBody {{ background: {base}; border: 0; }}
+QDialog#HomeDashboardEditor QWidget#EditorFooter {{ background: {base}; border: 0; border-top: 1px solid {border}; }}
 QDialog#HomeDashboardEditor QLineEdit,
-QDialog#HomeDashboardEditor QDateEdit {{ background: {base}; border: 1px solid {border}; border-radius: 8px; color: {text}; min-height: {visual_chrome}px; margin: {focus_offset}px 0; padding: 0 7px; }}
-QDialog#HomeDashboardEditor QPlainTextEdit {{ background: {base}; border: 1px solid {border}; border-radius: 8px; color: {text}; padding: 5px 7px; }}
+QDialog#HomeDashboardEditor QDateEdit {{ background: {window}; border: 1px solid {border_strong}; border-radius: 8px; color: {text}; min-height: 38px; margin: 0; padding: 0 11px; }}
+QDialog#HomeDashboardEditor QDateEdit::drop-down {{ border: 0; width: 34px; }}
+QDialog#HomeDashboardEditor QDateEdit::down-arrow {{ image: none; width: 0; height: 0; }}
+QDialog#HomeDashboardEditor QPlainTextEdit {{ background: {window}; border: 1px solid {border}; border-radius: 8px; color: {text}; padding: 5px 7px; }}
 QDialog#HomeDashboardEditor QLineEdit:focus,
 QDialog#HomeDashboardEditor QDateEdit:focus,
 QDialog#HomeDashboardEditor QPlainTextEdit:focus {{ border: {focus_ring}px solid {focus}; }}
-QDialog#HomeDashboardEditor QPushButton {{ background: {button}; border: 1px solid {border}; border-radius: 8px; color: {button_text}; min-height: 32px; margin: {focus_offset}px 0; padding: 0 11px; }}
+QDialog#HomeDashboardEditor QPushButton {{ background: {button}; border: 1px solid {border}; border-radius: 8px; color: {button_text}; min-height: 32px; margin: 0; padding: 0 16px; }}
+QDialog#HomeDashboardEditor QPushButton#IconButton {{ background: transparent; border: 1px solid transparent; padding: 0; min-height: 28px; }}
 QDialog#HomeDashboardEditor QPushButton:hover {{ background: {hover}; border-color: {highlight}; }}
 QDialog#HomeDashboardEditor QPushButton:pressed {{ background: {highlight_pressed}; border-color: {highlight_pressed}; color: {highlight_text}; }}
 QDialog#HomeDashboardEditor QPushButton:focus {{ border: {focus_ring}px solid {focus}; }}
-QDialog#HomeDashboardEditor QPushButton#PrimaryButton {{ background: {highlight}; border-color: {highlight}; color: {highlight_text}; font-weight: 750; }}
+QDialog#HomeDashboardEditor QPushButton#PrimaryButton {{ background: {highlight}; border-color: {highlight}; color: {highlight_text}; font-weight: 600; }}
 QDialog#HomeDashboardEditor QPushButton#LinkButton {{ background: transparent; border-color: transparent; color: {highlight}; }}
 QDialog#HomeDashboardEditor QPushButton:disabled {{ background: {alternate}; color: {disabled}; }}
 """.format(**values)
@@ -551,13 +543,18 @@ def _install_palette_watcher(
     timer = QTimer(widget)
     timer.setInterval(250)
 
+    last_key = QApplication.palette().cacheKey()
+
     def poll() -> None:
+        nonlocal last_key
         try:
-            changed = _reapply_palette_style(widget, factory)
-            if changed and after_change is not None:
+            key = QApplication.palette().cacheKey()
+            if key == last_key:
+                return
+            last_key = key
+            if _reapply_palette_style(widget, factory) and after_change is not None:
                 after_change()
         except RuntimeError:
-            # The parented timer may deliver one queued timeout during teardown.
             return
 
     timer.timeout.connect(poll)
@@ -568,40 +565,37 @@ def _install_palette_watcher(
 def _apply_role_fonts(root: QWidget) -> None:
     """Scale semantic Settings roles from Anki's live application font."""
 
-    application = QApplication.instance()
-    base = application.font() if application is not None else root.font()
-
-    def role_font(pixel_target: float, weight: Optional[QFont.Weight] = None) -> QFont:
-        font = QFont(base)
-        factor = pixel_target / 13.0
-        if font.pixelSize() > 0:
-            font.setPixelSize(max(1, round(font.pixelSize() * factor)))
-        elif font.pointSizeF() > 0:
-            font.setPointSizeF(max(1.0, font.pointSizeF() * factor))
-        if weight is not None:
-            font.setWeight(weight)
-        return font
-
     roles = {
-        "GlobalTitle": role_font(16, QFont.Weight.DemiBold),
-        "SidebarVersion": role_font(12),
-        "PageTitle": role_font(22, QFont.Weight.DemiBold),
-        "CardTitle": role_font(16, QFont.Weight.DemiBold),
-        "SectionTitle": role_font(16, QFont.Weight.DemiBold),
-        "EmptyStateTitle": role_font(16, QFont.Weight.DemiBold),
-        "SettingsPromptTitle": role_font(22, QFont.Weight.DemiBold),
-        "SettingsPromptMessage": role_font(13),
-        "PageHelp": role_font(13),
-        "FieldHelp": role_font(12),
-        "EditorHelp": role_font(12),
-        "EditorError": role_font(13),
-        "EventRowTitle": role_font(14, QFont.Weight.DemiBold),
-        "EventRowMeta": role_font(12),
-        "FooterStatus": role_font(12),
-        "FooterStatusAction": role_font(13, QFont.Weight.Medium),
+        "GlobalTitle": (15, QFont.Weight.DemiBold, -.25),
+        "BrandTitle": (17, QFont.Weight.DemiBold, -.3),
+        "BrandSubtitle": (14, QFont.Weight.Medium, -.2),
+        "SidebarVersion": (11, QFont.Weight.DemiBold, 1),
+        "PageTitle": (24, QFont.Weight.DemiBold, -.8),
+        "CardTitle": (15, QFont.Weight.DemiBold, -.25),
+        "SectionTitle": (15, QFont.Weight.DemiBold, -.25),
+        "EmptyStateTitle": (17, QFont.Weight.DemiBold, -.4),
+        "SettingsPromptTitle": (22, QFont.Weight.DemiBold, -.6),
+        "SettingsPromptMessage": (13,),
+        "PageHelp": (13, QFont.Weight.Normal),
+        "FieldHelp": (12,),
+        "FieldTitle": (13, QFont.Weight.Medium, -.15),
+        "EditorTitle": (22, QFont.Weight.DemiBold, -.6),
+        "EditorHelp": (12,),
+        "EditorError": (13,),
+        "Weekday": (10, QFont.Weight.DemiBold, .65),
+        "MonthDay": (22, QFont.Weight.DemiBold, -.55),
+        "PeriodLabel": (11, QFont.Weight.DemiBold, 1),
+        "EventRowTitle": (15, QFont.Weight.DemiBold, -.25),
+        "EventRowMeta": (13, QFont.Weight.Normal),
+        "FooterStatus": (12,),
+        "FooterStatusAction": (13,),
+        "LinkButton": (12, QFont.Weight.DemiBold),
+        "SegmentButton": (12, QFont.Weight.DemiBold),
     }
-    for object_name, font in roles.items():
-        for widget in root.findChildren(QWidget, object_name):
+    fonts = {key: _ui_font(*spec) for key, spec in roles.items()}
+    for widget in root.findChildren(QWidget):
+        font = fonts.get(widget.objectName())
+        if font is not None and widget.font() != font:
             widget.setFont(font)
 
 
@@ -669,27 +663,75 @@ class DisclosureHeader(QPushButton):
         self.chevron.update()
 
 
-def _external_link_icon() -> QIcon:
-    pixmap = QPixmap(14, 14)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    pen = QPen(QColor(_palette_tokens()["highlight"]), 1.6)
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    painter.setPen(pen)
-    painter.drawLine(3, 6, 3, 11)
-    painter.drawLine(3, 11, 9, 11)
-    painter.drawLine(7, 3, 11, 3)
-    painter.drawLine(11, 3, 11, 7)
-    painter.drawLine(6, 8, 11, 3)
+@lru_cache(maxsize=1)
+def _load_settings_fonts() -> str:
+    """Register packaged fonts in the current application, without changing Anki's font."""
+    families = []
+    for filename in ("InterVariable.woff2", "SourceSerif4-Regular.woff2"):
+        try:
+            font_id = QFontDatabase.addApplicationFontFromData((PACKAGE_ROOT / "web" / filename).read_bytes())
+            families.append(QFontDatabase.applicationFontFamilies(font_id))
+        except OSError:
+            families.append([])
+    return families[0][0] if families[0] else QApplication.font().family()
+
+
+def _ui_font(pixels: int, weight: QFont.Weight = QFont.Weight.Medium, spacing: float = -.1) -> QFont:
+    base = QApplication.font()
+    default_size = base.pixelSize() if base.pixelSize() > 0 else base.pointSizeF()
+    scale = max(1.0, default_size / 13)
+    font = QFont(_load_settings_fonts())
+    font.setPixelSize(round(pixels * scale))
+    font.setWeight(weight)
+    font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, spacing)
+    return font
+
+
+@lru_cache(maxsize=192)
+def _asset_icon(name: str, size: int, color: str = "") -> QIcon:
+    """Retain the SVG's shape at device resolution and adapt its ink for light mode."""
+    directory = "web" if name in {"book", "calendar", "clock"} else "assets/icons"
+    icon = QIcon(str(PACKAGE_ROOT / directory / (name + ".svg")))
+    if not color:
+        return icon
+    image = icon.pixmap(QSize(size * 2, size * 2))
+    if image.isNull():
+        return icon
+    painter = QPainter(image)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+    painter.fillRect(image.rect(), QColor(color))
     painter.end()
-    return QIcon(pixmap)
+    image.setDevicePixelRatio(2)
+    return QIcon(image)
+
+
+def _button_icon(button: QPushButton, name: str, role: str = "secondary", size: int = 16) -> None:
+    button.setProperty("artwork", name)
+    button.setProperty("ink", role)
+    button.setIconSize(QSize(size, size))
+    button.setIcon(_asset_icon(name, size, _palette_tokens()[role]))
+
+
+def _search_field(placeholder: str, name: str) -> QLineEdit:
+    field = QLineEdit()
+    field.setObjectName("SettingsSearch")
+    field.setPlaceholderText(placeholder)
+    field.setAccessibleName(name)
+    field.addAction(_asset_icon("search", 16, _palette_tokens()["secondary"]), QLineEdit.ActionPosition.LeadingPosition)
+    field.setClearButtonEnabled(True)
+    field.setMinimumWidth(80)
+    return field
+
+
+def _external_link_icon() -> QIcon:
+    return _asset_icon("arrow-up-right", 16, _palette_tokens()["highlight"])
 
 
 def _settings_vector_icon(kind: str, size: int = 16) -> QIcon:
     """Return a small palette-aware icon without fonts or remote assets."""
 
+    if kind in {"copy", "calendar", "info", "clear", "close", "edit", "archive", "close-editor"}:
+        return _asset_icon("close" if kind == "clear" else kind, size, _palette_tokens()["secondary"])
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
@@ -707,37 +749,6 @@ def _settings_vector_icon(kind: str, size: int = 16) -> QIcon:
         radius = max(1.2, size / 11)
         for offset in (-size * .27, 0, size * .27):
             painter.drawEllipse(QPoint(int(center + offset), int(center)), int(radius), int(radius))
-    elif kind == "clear":
-        inset = size * .28
-        painter.drawLine(int(inset), int(inset), int(size - inset), int(size - inset))
-        painter.drawLine(int(size - inset), int(inset), int(inset), int(size - inset))
-    elif kind == "copy":
-        painter.drawRoundedRect(QRect(int(size * .32), int(size * .20), int(size * .48), int(size * .56)), 2, 2)
-        painter.drawRoundedRect(QRect(int(size * .18), int(size * .34), int(size * .48), int(size * .50)), 2, 2)
-    elif kind == "calendar":
-        painter.drawRoundedRect(
-            QRect(int(size * .16), int(size * .22), int(size * .68), int(size * .62)),
-            2,
-            2,
-        )
-        painter.drawLine(
-            int(size * .16),
-            int(size * .40),
-            int(size * .84),
-            int(size * .40),
-        )
-        painter.drawLine(
-            int(size * .34),
-            int(size * .14),
-            int(size * .34),
-            int(size * .30),
-        )
-        painter.drawLine(
-            int(size * .66),
-            int(size * .14),
-            int(size * .66),
-            int(size * .30),
-        )
     elif kind == "success":
         painter.drawLine(int(size * .20), int(size * .52), int(size * .43), int(size * .73))
         painter.drawLine(int(size * .43), int(size * .73), int(size * .82), int(size * .27))
@@ -764,44 +775,31 @@ def _icon_button(kind: str, accessible_name: str, parent: Optional[QWidget] = No
     return button
 
 
-class ExternalLinkButton(QPushButton):
-    """Local vector-icon link; no remote icon or browser dependency is added."""
-
-    def __init__(self, label: str, url: str, parent: Optional[QWidget] = None) -> None:
-        super().__init__(label, parent)
-        self._url = url
-        self.setObjectName("LinkButton")
-        self.setIcon(_external_link_icon())
-        self.setAccessibleName(label)
-        self.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl(self._url))
-        )
-
-
-def _page(title: str, help_text: str) -> tuple[QWidget, QVBoxLayout, QFormLayout]:
+def _page(title: str, help_text: str) -> tuple[QWidget, QVBoxLayout]:
     page = QWidget()
     page.setObjectName("SettingsPage")
     page.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
     page.setMinimumWidth(0)
     layout = QVBoxLayout(page)
-    layout.setContentsMargins(24, 24, 24, 24)
-    layout.setSpacing(16)
+    layout.setContentsMargins(32, 0, 32, 18)
+    layout.setSpacing(20)
     layout.setAlignment(Qt.AlignmentFlag.AlignTop)
     header = QWidget()
     header.setObjectName("SettingsPageHeader")
     header_outer = QHBoxLayout(header)
-    # Keep the page header at its 72 px contract even when it owns a standard
-    # 36 px action such as the empty-Events Add button.
-    header_outer.setContentsMargins(20, 6, 20, 6)
+    header_outer.setContentsMargins(32, 22, 32, 14)
     header_outer.setSpacing(8)
     header_copy = QVBoxLayout()
     header_copy.setContentsMargins(0, 0, 0, 0)
-    header_copy.setSpacing(2)
+    header_copy.setSpacing(4)
+    header_copy.setAlignment(Qt.AlignmentFlag.AlignVCenter)
     heading = QLabel(title)
     heading.setObjectName("PageTitle")
+    heading.setMinimumHeight(32)
     header_copy.addWidget(heading)
     help_label = QLabel(help_text)
     help_label.setObjectName("PageHelp")
+    help_label.setMinimumHeight(20)
     help_label.setWordWrap(True)
     header_copy.addWidget(help_label)
     header_outer.addLayout(header_copy, 1)
@@ -813,7 +811,7 @@ def _page(title: str, help_text: str) -> tuple[QWidget, QVBoxLayout, QFormLayout
     )
     header_actions = QHBoxLayout(header_actions_host)
     header_actions.setContentsMargins(0, 0, 0, 0)
-    header_actions.setSpacing(6)
+    header_actions.setSpacing(18)
     header_outer.addWidget(
         header_actions_host,
         0,
@@ -822,162 +820,7 @@ def _page(title: str, help_text: str) -> tuple[QWidget, QVBoxLayout, QFormLayout
     page._hdo_header_actions = header_actions
     page._hdo_header_actions_host = header_actions_host
     page._hdo_page_header = header
-    form = QFormLayout()
-    form.setVerticalSpacing(12)
-    form.setHorizontalSpacing(18)
-    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-    form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-    # Kept for compatibility with the manager pages. Dashboard and Bible use
-    # explicit cards instead of placing controls in this root form.
-    layout.addLayout(form)
-    return page, layout, form
-
-
-def _section_title(value: str) -> QLabel:
-    label = QLabel(value)
-    label.setObjectName("SectionTitle")
-    return label
-
-
-class WrappingFieldLabel(QWidget):
-    """Two-line form label whose height tracks its assigned column width."""
-
-    def __init__(self, title: str, description: str) -> None:
-        super().__init__()
-        self._resync_timer = QTimer(self)
-        self._resync_timer.setSingleShot(True)
-        self._resync_timer.timeout.connect(self._resync_minimum_height)
-        self._name = QLabel(title)
-        self._name.setWordWrap(True)
-        self._name.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        self._help: Optional[QLabel] = None
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
-        layout.addWidget(self._name)
-        if description:
-            self._help = QLabel(description)
-            self._help.setObjectName("FieldHelp")
-            self._help.setWordWrap(True)
-            self._help.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-            layout.addWidget(self._help)
-        policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-        policy.setHeightForWidth(True)
-        self.setSizePolicy(policy)
-        # QFormLayout can query a compound label before assigning its final
-        # column width.  Seed a safe two-column height, then keep it exact as
-        # the responsive form changes width.
-        self._sync_minimum_height(220)
-
-    @staticmethod
-    def _label_height(label: QLabel, width: int) -> int:
-        measured = label.heightForWidth(max(1, width))
-        return measured if measured > 0 else label.sizeHint().height()
-
-    def hasHeightForWidth(self) -> bool:
-        return True
-
-    def heightForWidth(self, width: int) -> int:
-        height = self._label_height(self._name, width)
-        if self._help is not None:
-            help_height = max(
-                self._label_height(self._help, width) + 2,
-                self._help.minimumHeight(),
-            )
-            height += 2 + help_height
-        return height
-
-    def sizeHint(self) -> QSize:
-        width = min(
-            330,
-            max(
-                220,
-                self._name.sizeHint().width(),
-                self._help.sizeHint().width() if self._help is not None else 0,
-            ),
-        )
-        return QSize(width, self.heightForWidth(width))
-
-    def minimumSizeHint(self) -> QSize:
-        width = 0
-        return QSize(width, self.heightForWidth(width))
-
-    def _sync_minimum_height(self, width: int) -> None:
-        target = self.heightForWidth(max(1, width))
-        # QFormLayout may briefly assign a generous label width, then narrow
-        # it after sizing the field column. Never collapse the conservative
-        # first-pass height: doing so can clip the final wrapped help line.
-        if self.minimumHeight() < target:
-            self.setMinimumHeight(target)
-            self.updateGeometry()
-
-    def _resync_minimum_height(self) -> None:
-        self._sync_minimum_height(self.width())
-
-    def resizeEvent(self, event: Any) -> None:
-        self._sync_minimum_height(event.size().width())
-        super().resizeEvent(event)
-
-    def changeEvent(self, event: Any) -> None:
-        if event.type() in {
-            getattr(QEvent.Type, "FontChange", None),
-            getattr(QEvent.Type, "StyleChange", None),
-        }:
-            self._resync_timer.start(0)
-        super().changeEvent(event)
-
-
-def _field_label(title: str, description: str = "") -> QWidget:
-    return WrappingFieldLabel(title, description)
-
-
-def _stacked_field(title: str, description: str, field: QWidget) -> QWidget:
-    """Build a full-width field for controls that should never be squeezed."""
-
-    wrap = QWidget()
-    wrap.setObjectName("SettingsRow")
-    wrap.setMinimumWidth(0)
-    layout = QVBoxLayout(wrap)
-    layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(2)
-    name = QLabel(title)
-    name.setWordWrap(True)
-    name.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-    layout.addWidget(name)
-    if description:
-        help_label = QLabel(description)
-        help_label.setObjectName("FieldHelp")
-        help_label.setWordWrap(True)
-        help_label.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Minimum,
-        )
-        layout.addWidget(help_label)
-    layout.addSpacing(4)
-    layout.addWidget(field)
-    return wrap
-
-
-def _description_checkbox(title: str, description: str, checked: bool) -> tuple[QWidget, QCheckBox]:
-    """Return a compact, wrapping setting row without card-like chrome."""
-
-    wrap = QWidget()
-    wrap.setObjectName("SettingsRow")
-    wrap.setMinimumWidth(0)
-    layout = QVBoxLayout(wrap)
-    layout.setContentsMargins(0, 0, 0, 4)
-    layout.setSpacing(1)
-    box = QCheckBox(title)
-    box.setChecked(checked)
-    box.setAccessibleName(title)
-    box.setAccessibleDescription(description)
-    help_label = QLabel(description)
-    help_label.setObjectName("FieldHelp")
-    help_label.setWordWrap(True)
-    layout.addWidget(box)
-    layout.addWidget(help_label)
-    return wrap, box
+    return page, layout
 
 
 def _paired_slider(
@@ -997,17 +840,19 @@ def _paired_slider(
     slider.setValue(value)
     spin = QSpinBox()
     spin.setRange(minimum, maximum)
-    spin.setSuffix(suffix)
+    spin.setSuffix(suffix.strip() if "%" in suffix else suffix)
     spin.setValue(value)
     spin.setObjectName("ValueBadge")
-    if editable:
-        spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
-    else:
-        spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-        spin.setReadOnly(True)
+    spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+    spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    spin.setKeyboardTracking(False)
+    spin.setReadOnly(not editable)
+    if not editable:
         spin.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-    spin.setMinimumWidth(72)
-    spin.setMaximumWidth(92)
+    spin.setFixedWidth(64)
+    layout.setSpacing(18)
+    wrap.setFixedWidth(320)
+    wrap.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     slider.valueChanged.connect(spin.setValue)
     spin.valueChanged.connect(slider.setValue)
     layout.addWidget(slider, 1)
@@ -1015,108 +860,132 @@ def _paired_slider(
     return wrap, slider, spin
 
 
-class SliderScaleMarkers(QWidget):
-    """Paint slider labels with their centers anchored to exact values."""
+@lru_cache(maxsize=1)
+def _reading_landscape() -> QPixmap:
+    return QPixmap(str(PACKAGE_ROOT / "web" / "twilight.png"))
 
-    def __init__(
-        self,
-        slider: QSlider,
-        markers: List[tuple[int, str]],
-        parent: Optional[QWidget] = None,
-    ) -> None:
-        super().__init__(parent)
-        self.slider = slider
-        self.markers = list(markers)
-        self.setObjectName("FieldHelp")
-        self.setAccessibleName(
-            "Dashboard scale markers: {}".format(
-                ", ".join(label for _value, label in self.markers)
-            )
-        )
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(max(16, self.fontMetrics().height() + 4))
-        self.slider.installEventFilter(self)
 
-    def eventFilter(self, watched: object, event: Any) -> bool:
-        if watched is self.slider and event.type() in {
-            QEvent.Type.Resize,
-            QEvent.Type.Move,
-            QEvent.Type.Show,
-            QEvent.Type.LayoutRequest,
-        }:
-            self.update()
-        return super().eventFilter(watched, event)
+def _plain_verse(quote: str) -> tuple[str, str]:
+    def plain(value: str) -> str:
+        value = re.sub(r"<br\s*/?>", " ", value, flags=re.I)
+        return " ".join(html_module.unescape(re.sub(r"<[^>]+>", "", value)).split())
 
-    def paintEvent(self, event: Any) -> None:
-        del event
-        painter = QPainter(self)
-        painter.setPen(QColor(_palette_tokens()["muted"]))
-        painter.setFont(self.font())
-        metrics = QFontMetrics(self.font())
-        slider_left = self.mapFromGlobal(
-            self.slider.mapToGlobal(QPoint(0, 0))
-        ).x()
-        slider_width = max(1, self.slider.width())
-        value_span = max(1, self.slider.maximum() - self.slider.minimum())
-        right_to_left = (
-            self.slider.layoutDirection() == Qt.LayoutDirection.RightToLeft
-        )
-        for value, label in self.markers:
-            fraction = (value - self.slider.minimum()) / value_span
-            if right_to_left:
-                fraction = 1.0 - fraction
-            center = slider_left + round(slider_width * fraction)
-            text_width = max(1, metrics.horizontalAdvance(label))
-            left = max(
-                slider_left,
-                min(
-                    center - (text_width // 2),
-                    slider_left + slider_width - text_width,
-                ),
-            )
-            painter.drawText(
-                QRect(left, 0, text_width, self.height()),
-                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
-                label,
-            )
+    body, reference = split_quote_reference(quote)
+    return plain(body), plain(reference)
 
 
 class BibleAppearancePreview(QWidget):
-    """Compact live sample of the staged verse typography and color."""
+    """Render selected library text with staged colors, typography and artwork."""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setObjectName("BibleAppearancePreview")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setMinimumWidth(0)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(4)
-        self.caption = QLabel("Preview")
-        self.caption.setObjectName("FieldHelp")
-        layout.addWidget(self.caption)
-        self.body = QLabel("Your verse text")
-        self.body.setWordWrap(True)
-        self.body.setTextFormat(Qt.TextFormat.PlainText)
-        self.reference = QLabel("Reference")
-        self.reference.setObjectName("BiblePreviewReference")
-        self.reference.setTextFormat(Qt.TextFormat.PlainText)
-        layout.addWidget(self.body)
-        layout.addWidget(self.reference)
-        self.setAccessibleName("Verse appearance preview")
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(172)
+        self.setAccessibleName("Dashboard preview")
+        self._sample = None
 
-    def set_preview(self, family: str, pixel_size: int, color: str, background: str, text: str = "") -> None:
-        font = QFont(family) if family else QFont(self.font())
-        font.setPixelSize(int(pixel_size))
-        self.body.setFont(font)
-        reference_font = QFont(font)
-        reference_font.setPixelSize(max(10, min(15, int(pixel_size) - 2)))
-        self.reference.setFont(reference_font)
-        self.body.setStyleSheet("color: {};".format(color))
-        self.setStyleSheet("QWidget#BibleAppearancePreview {{ background: {}; }}".format(background))
-        body, reference = split_quote_reference(text)
-        self.body.setText(body or "Your verse text")
-        self.reference.setText(reference or "Reference")
+    def set_preview(
+        self, family: str, pixel_size: int, color: str, theme: Mapping[str, str], text: str, heading: str
+    ) -> None:
+        sample = (family, pixel_size, color, theme, text, heading)
+        if self._sample == sample:
+            return
+        self._sample = sample
+        self.body, self.reference = _plain_verse(text)
+        self.setAccessibleDescription(f"{self.body} {self.reference}")
+        self.setToolTip(html_module.escape(self.accessibleDescription()))
+        self._layout_text()
+        self.update()
+
+    def resizeEvent(self, event: Any) -> None:
+        super().resizeEvent(event)
+        if self._sample and event.size().width() != event.oldSize().width():
+            self._layout_text()
+
+    def _layout_text(self) -> None:
+        family, size, _, theme, _, _ = self._sample
+        card_width = max(90, self.width() - 44)
+        self._long = len(self.body) > 180
+        self._narrow = card_width < 548
+        if theme["theme_name"] == "High Contrast":
+            self._text_width = card_width - 48
+        else:
+            fraction = .76 if self._long or self._narrow else .58
+            self._text_width = int(card_width * fraction) - 24
+        self._verse_font = QFont(family)
+        self._verse_font.setPixelSize(size)
+        self._verse_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -.01555 * size)
+        metrics = QFontMetrics(self._verse_font)
+        self._line_height = max(metrics.height(), round(1.333 * size))
+        limit = max(2, min(5, 150 // self._line_height))
+        self._lines = _wrapped_excerpt(self.body, metrics, self._text_width, limit).split("\n")
+        self._text_height = 24 + self._line_height * len(self._lines) + (23 if self.reference else 0)
+        # Match the dashboard's card height but keep very large passages bounded.
+        target = max(172, 28 + 40 + self._text_height)
+        if self.height() != target:
+            self.setFixedHeight(target)
+
+    def paintEvent(self, event: Any) -> None:
+        if not self._sample:
+            return
+        _, _, color, theme, _, heading = self._sample
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(_palette_tokens()["well"]))
+        painter.drawRoundedRect(self.rect(), 12, 12)
+        card = QRectF(self.rect()).adjusted(22, 14, -22, -14)
+        mask = QPainterPath()
+        mask.addRoundedRect(card, 16, 16)
+        painter.setClipPath(mask)
+        contrast = theme["theme_name"] == "High Contrast"
+        surface = QColor(theme["ui_surface_1" if contrast else "ui_reading"])
+        painter.fillRect(card, surface)
+        if not contrast:
+            image = _reading_landscape()
+            if not image.isNull():
+                scale = max(card.width() / image.width(), card.height() / image.height())
+                width, height = image.width() * scale, image.height() * scale
+                target = QRectF(card.x() + (card.width() - width) / 2,
+                                card.y() + (card.height() - height) * .356, width, height)
+                painter.drawPixmap(target, image, QRectF(image.rect()))
+                gradient = QLinearGradient(card.left(), 0, card.right(), 0)
+                for position, alpha in ((0, 1), (.38, .97), (.6, .62), (.85, 0)):
+                    shade = QColor(surface)
+                    floor = .78 if self._long else .5 if self._narrow else 0
+                    shade.setAlphaF(floor + alpha * (1 - floor))
+                    gradient.setColorAt(position, shade)
+                painter.fillRect(card, gradient)
+        painter.setClipping(False)
+        painter.setPen(QColor(theme["ui_border_default"]))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(mask)
+        accent = theme["ui_accent"]
+        x = int(card.x() + 24)
+        width = self._text_width
+        line_height = self._line_height
+        metrics = QFontMetrics(self._verse_font)
+        y = round(card.center().y() - self._text_height / 2)
+        _asset_icon("book", 16, accent).paint(painter, x, y, 16, 16)
+        painter.setPen(QColor(accent))
+        painter.setFont(_ui_font(11, QFont.Weight.DemiBold, 1))
+        painter.drawText(x + 24, y + 12, heading.upper())
+        y += 23
+        painter.setFont(self._verse_font)
+        painter.setPen(QColor(color))
+        for line in self._lines:
+            painter.drawText(QRect(x, y, width, line_height), int(Qt.AlignmentFlag.AlignVCenter),
+                             metrics.elidedText(line, Qt.TextElideMode.ElideRight, width))
+            y += line_height
+        if self.reference:
+            painter.setFont(_ui_font(12))
+            painter.setPen(QColor(theme["ui_text_secondary"]))
+            reference = re.sub(r"\s*\(([A-Z0-9]{2,10})\)$", r"  ·  \1", self.reference)
+            painter.drawText(x, y + 18, painter.fontMetrics().elidedText(reference, Qt.TextElideMode.ElideRight, width))
+        painter.end()
 
 
 class SelectChevron(QWidget):
@@ -1158,13 +1027,7 @@ class SelectChevron(QWidget):
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        pen = QPen(QColor(_palette_tokens()["text"]))
-        pen.setWidthF(1.8)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(pen)
-        painter.drawLine(3, 6, 8, 11)
-        painter.drawLine(8, 11, 13, 6)
+        _asset_icon("chevron-down", 16, _palette_tokens()["secondary"]).paint(painter, self.rect())
 
 
 def _install_select_chevron(combo: QComboBox) -> None:
@@ -1212,8 +1075,9 @@ class SegmentedControl(QWidget):
         self._buttons: Dict[str, QPushButton] = {}
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.setMaximumWidth(380)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(3, 3, 3, 3)
         layout.setSpacing(0)
         for option_index, (label, value) in enumerate(options):
             button = SegmentButton(label, self)
@@ -1224,6 +1088,8 @@ class SegmentedControl(QWidget):
             button.setAccessibleName("{}: {}".format(accessible_name, label))
             self.button_group.addButton(button)
             self._buttons[value] = button
+            button.setMinimumHeight(28)
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             layout.addWidget(button, 1)
         self.setValue(current)
 
@@ -1274,28 +1140,56 @@ class ChoiceCardButton(SegmentButton):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def sizeHint(self) -> QSize:
-        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 54,
-                     max(54, self.fontMetrics().height() + 30) + (20 if self.owner.palette_cards else 0))
+        height = 72 if self.owner.palette_cards else 110
+        return QSize(max(134, self.fontMetrics().horizontalAdvance(self.text()) + 48), height)
 
     def minimumSizeHint(self) -> QSize:
-        return self.sizeHint()
+        return QSize(122, self.sizeHint().height())
 
     def paintEvent(self, event: Any) -> None:
-        super().paintEvent(event)
+        tokens = _palette_tokens()
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        selected = self.isChecked()
+        focus = self.hasFocus()
+        background = "accent_soft" if selected else "hover" if self.underMouse() else "base"
+        outline = "focus" if focus else "highlight" if selected or self.underMouse() else "border"
+        painter.setBrush(QColor(tokens[background]))
+        painter.setPen(QPen(QColor(tokens[outline]), 2 if selected or focus else 1))
+        painter.drawRoundedRect(QRectF(.75, .75, self.width() - 1.5, self.height() - 1.5), 11, 11)
+        palette = self.owner.palette_cards
+        center_y = self.height() - 23 if not palette else 22
+        painter.setFont(_ui_font(12 if palette else 13, QFont.Weight.DemiBold))
+        painter.setPen(QColor(tokens["text"]))
+        painter.drawText(QRect(13, center_y - 11, self.width() - 46, 22),
+                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
+        circle = QRect(self.width() - 26, center_y - 8, 15, 15)
+        painter.setPen(QPen(QColor(tokens["highlight" if selected else "border_strong"]), 1))
+        painter.setBrush(QColor(tokens["highlight" if selected else "base"]))
+        painter.drawEllipse(circle)
+        if selected:
+            _asset_icon("check", 12, tokens["highlight_text"]).paint(painter, circle.adjusted(1, 1, -1, -1))
         painter.setPen(Qt.PenStyle.NoPen)
-        colors = self.colors
-        if self.owner.palette_cards:
-            width = max(1, (self.width() - 32) / 5)
-            for index, color in enumerate(colors[:5]):
+        if palette:
+            count = len(self.colors)
+            width = (self.width() - 26 - 3 * (count - 1)) / max(1, count)
+            for i, color in enumerate(self.colors):
                 painter.setBrush(QColor(color))
-                painter.drawRoundedRect(QRect(12 + round(index * (width + 2)), self.height() - 25,
-                                              round(width), 13), 2, 2)
-        elif colors:
-            painter.setBrush(QColor(colors[0]))
-            painter.setPen(QPen(QColor(_palette_tokens()["border_strong"]), 1))
-            painter.drawRoundedRect(QRect(12, (self.height() - 24) // 2, 14, 24), 3, 3)
+                painter.drawRoundedRect(QRectF(13 + i * (width + 3), 43, width, 16), 3, 3)
+        elif self.colors:
+            background, *colors = self.colors
+            painter.setBrush(QColor(background))
+            painter.drawRoundedRect(13, 13, self.width() - 24, 56, 7, 7)
+            icon_name = {"Sapphire Glass": "sapphire", "Graphite": "graphite", "Emerald": "emerald", "High Contrast": "contrast"}
+            _asset_icon(icon_name[self.text()], 30).paint(painter, QRect(self.width() - 56, 26, 30, 30))
+            painter.setBrush(QColor(colors[-1]))
+            painter.drawRoundedRect(28, 26, 36, 3, 1, 1)
+            count = max(3, min(12, (self.width() - 92) // 8))
+            for row in range(3):
+                for col in range(count):
+                    level = (5, 4, 5, 4, 5, 1, 4, 3, 3, 1, 2, 5)[(col + (row * 3)) % 12]
+                    painter.setBrush(QColor(colors[level]))
+                    painter.drawRoundedRect(28 + col * 8, 32 + row * 9, 6, 6, 1, 1)
 
 
 class ChoiceCardGroup(SegmentedControl):
@@ -1314,7 +1208,7 @@ class ChoiceCardGroup(SegmentedControl):
         self._buttons: Dict[str, QPushButton] = {}
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(0, 0, 0, 0)
-        self._grid.setSpacing(10)
+        self._grid.setSpacing(12)
         self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.button_group.buttonClicked.connect(lambda _button: self.currentIndexChanged.emit(self.currentIndex()))
@@ -1329,6 +1223,7 @@ class ChoiceCardGroup(SegmentedControl):
             button.hide()
             button.deleteLater()
         self._buttons.clear()
+        self._layout_signature = None
 
     def addItem(self, label: str, value: str) -> None:
         button = ChoiceCardButton(label, self)
@@ -1370,7 +1265,11 @@ class ChoiceCardGroup(SegmentedControl):
     def _reflow(self) -> None:
         buttons = list(self._buttons.values())
         minimum = max((button.sizeHint().width() for button in buttons), default=140)
-        columns = 4 if self.width() >= minimum * 4 + 30 else 2 if self.width() >= minimum * 2 + 10 else 1
+        columns = 4 if self.width() >= minimum * 4 + 36 else 2 if self.width() >= minimum * 2 + 12 else 1
+        signature = (columns, len(buttons))
+        if getattr(self, "_layout_signature", None) == signature:
+            return
+        self._layout_signature = signature
         while self._grid.count():
             self._grid.takeAt(0)
         for index, button in enumerate(buttons):
@@ -1406,16 +1305,16 @@ class SettingsSwitch(QPushButton):
             border = QColor(tokens["border"])
             knob = QColor(tokens["disabled"])
         else:
-            track = QColor(tokens["highlight"] if self.isChecked() else tokens["alternate"])
-            border = QColor(tokens["highlight"] if self.isChecked() else tokens["border"])
+            track = QColor(tokens["highlight"] if self.isChecked() else tokens["border_strong"])
+            border = track
             knob = QColor(tokens["highlight_text"] if self.isChecked() else tokens["text"])
         painter.setPen(QPen(border, 1.2))
         painter.setBrush(QBrush(track))
-        painter.drawRoundedRect(5, 9, 34, 18, 9, 9)
+        painter.drawRoundedRect(4, 7, 35, 20, 10, 10)
         painter.setPen(QPen(Qt.PenStyle.NoPen))
         painter.setBrush(QBrush(knob))
-        knob_x = 22 if self.isChecked() else 7
-        painter.drawEllipse(knob_x, 11, 14, 14)
+        knob_x = 21 if self.isChecked() else 7
+        painter.drawEllipse(knob_x, 10, 15, 15)
         if self.hasFocus():
             focus_pen = QPen(QColor(tokens["focus"]), FOCUS_RING_PX)
             painter.setPen(focus_pen)
@@ -1424,155 +1323,18 @@ class SettingsSwitch(QPushButton):
 
 
 class SettingsCard(QWidget):
-    """Quiet bordered Settings group with an optional scoped reset action."""
+    """A plain inset surface for event rows or the verse library."""
 
-    def __init__(
-        self,
-        title: str = "",
-        description: str = "",
-        reset_text: str = "",
-        parent: Optional[QWidget] = None,
-    ) -> None:
-        super().__init__(parent)
+    def __init__(self) -> None:
+        super().__init__()
         self.setObjectName("SettingsCard")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         self.setMinimumWidth(0)
         self.outer = QVBoxLayout(self)
-        self.outer.setContentsMargins(16, 16, 16, 16)
-        self.outer.setSpacing(12)
-        self.heading = QLabel(title)
-        self.heading.setObjectName("CardTitle")
-        self.heading.setAccessibleName(title)
-        self.heading.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        self.reset_button: Optional[QPushButton] = None
-        if title or reset_text:
-            header = QHBoxLayout()
-            if title:
-                header.addWidget(self.heading)
-            header.addStretch()
-            if reset_text:
-                self.reset_button = QPushButton(reset_text)
-                self.reset_button.setObjectName("LinkButton")
-                self.reset_button.setAccessibleName(reset_text)
-                self.reset_button.hide()
-                header.addWidget(self.reset_button)
-            self.outer.addLayout(header)
-        if description:
-            help_label = QLabel(description)
-            help_label.setObjectName("PageHelp")
-            help_label.setWordWrap(True)
-            self.outer.addWidget(help_label)
 
-    def add_widget(self, widget: QWidget, stretch: int = 0) -> None:
-        self.outer.addWidget(widget, stretch)
-
-    def add_layout(self, layout: Any) -> None:
-        self.outer.addLayout(layout)
-
-    def add_form(self) -> QFormLayout:
-        form = QFormLayout()
-        form.setVerticalSpacing(10)
-        form.setHorizontalSpacing(18)
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        self.outer.addLayout(form)
-        return form
-
-
-def _switch_row(
-    title: str,
-    description: str,
-    checked: bool,
-) -> tuple[QWidget, SettingsSwitch]:
-    row = QWidget()
-    row.setObjectName("SettingsRow")
-    row.setMinimumHeight(42)
-    row.setMinimumWidth(0)
-    layout = QHBoxLayout(row)
-    layout.setContentsMargins(0, 2, 0, 2)
-    layout.setSpacing(12)
-    copy = QVBoxLayout()
-    copy.setSpacing(2)
-    name = QLabel(title)
-    help_label = QLabel(description)
-    help_label.setObjectName("FieldHelp")
-    help_label.setWordWrap(True)
-    help_label.setMinimumHeight(help_label.fontMetrics().lineSpacing())
-    copy.addWidget(name)
-    copy.addWidget(help_label)
-    switch = SettingsSwitch(checked)
-    switch.setAccessibleName(title)
-    switch.setAccessibleDescription(description)
-    switch.setToolTip("On" if checked else "Off")
-    switch.toggled.connect(lambda state: switch.setToolTip("On" if state else "Off"))
-    layout.addLayout(copy, 1)
-    layout.addWidget(switch, 0, Qt.AlignmentFlag.AlignTop)
-    return row, switch
-
-
-class ConfigurableSwitchRow(QWidget):
-    """Responsive text/action/toggle row used by the Bible section setting."""
-
-    def __init__(
-        self,
-        title: str,
-        description: str,
-        checked: bool,
-        action_label: str,
-        parent: Optional[QWidget] = None,
-    ) -> None:
-        super().__init__(parent)
-        self.setObjectName("SettingsRow")
-        self.setMinimumHeight(42)
-        self.setMinimumWidth(0)
-        self.grid = QGridLayout(self)
-        self.grid.setContentsMargins(0, 2, 0, 2)
-        self.grid.setHorizontalSpacing(12)
-        self.grid.setVerticalSpacing(6)
-        copy = QWidget(self)
-        copy.setMinimumWidth(0)
-        copy_layout = QVBoxLayout(copy)
-        copy_layout.setContentsMargins(0, 0, 0, 0)
-        copy_layout.setSpacing(2)
-        copy_layout.addWidget(QLabel(title))
-        help_label = QLabel(description)
-        help_label.setObjectName("FieldHelp")
-        help_label.setWordWrap(True)
-        copy_layout.addWidget(help_label)
-        self.copy = copy
-        self.action = QPushButton(action_label, self)
-        self.switch = SettingsSwitch(checked, self)
-        self.switch.setAccessibleName(title)
-        self.switch.setAccessibleDescription(description)
-        self.switch.toggled.connect(
-            lambda state: self.switch.setToolTip("On" if state else "Off")
-        )
-        self.switch.setToolTip("On" if checked else "Off")
-        self.set_compact(False)
-
-    def set_compact(self, compact: bool) -> None:
-        for widget in (self.copy, self.action, self.switch):
-            self.grid.removeWidget(widget)
-        self.grid.addWidget(self.copy, 0, 0)
-        if compact:
-            self.grid.addWidget(self.action, 1, 0, Qt.AlignmentFlag.AlignLeft)
-        else:
-            self.grid.addWidget(self.action, 0, 1, Qt.AlignmentFlag.AlignVCenter)
-        self.grid.addWidget(self.switch, 0, 2, Qt.AlignmentFlag.AlignTop)
-        self.grid.setColumnStretch(0, 1)
-
-
-def _info_button(title: str, text: str) -> QPushButton:
-    button = QPushButton("")
-    button.setObjectName("LinkButton")
-    button.setIcon(_settings_vector_icon("info"))
-    button.setToolTip(text)
-    button.setAccessibleName(title)
-    button.setAccessibleDescription(text)
-    button.setFixedWidth(34)
-    return button
+    def add_widget(self, widget: QWidget) -> None:
+        self.outer.addWidget(widget)
 
 
 def _form_control(widget: QWidget) -> QWidget:
@@ -1582,10 +1344,12 @@ def _form_control(widget: QWidget) -> QWidget:
     widget.setProperty("hdoFocusRingOffset", FOCUS_RING_OFFSET_PX)
     if isinstance(widget, QComboBox):
         _install_select_chevron(widget)
-    if isinstance(widget, SettingsSwitch):
+    if isinstance(widget, (SettingsSwitch, SegmentButton)) or widget.objectName() in {
+        "IconButton", "StepButton", "SuffixNumberEditor", "HeaderClose", "qt_spinbox_lineedit"
+    }:
         return widget
     target = max(INTERACTION_TARGET_MIN_PX, widget.fontMetrics().lineSpacing() + 10)
-    widget.setMinimumHeight(target)
+    widget.setMinimumHeight(min(widget.maximumHeight(), target))
     return widget
 
 
@@ -1684,7 +1448,7 @@ def _event_row_target_height(
         if metadata is not None
         else view.fontMetrics().lineSpacing()
     )
-    return max(54, title_height + metadata_height + 13)
+    return max(80, 2 * title_height + metadata_height + 22)
 
 
 def _apply_view_row_targets(view: QAbstractItemView) -> None:
@@ -1724,6 +1488,8 @@ def _apply_view_row_targets(view: QAbstractItemView) -> None:
                     if row_widget is not None and row_widget.objectName() == "EventRow"
                     else target
                 )
+                if row_widget is not None and row_widget.objectName() == "EventRow":
+                    row_widget.setFixedHeight(item_target)
                 for column in range(view.columnCount()):
                     width = (
                         view.fontMetrics().horizontalAdvance(item.text(column))
@@ -1759,6 +1525,231 @@ def _set_accessibility(widget: QWidget, name: str, description: str = "") -> Non
         widget.setAccessibleDescription(description)
 
 
+class DashboardMark(QWidget):
+    """The dashboard identity uses the same six steps as the calendar."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFixedSize(32, 32)
+
+    def paintEvent(self, _event: Any) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        scale = PRESETS["Sapphire Glass"]["dark"]
+        for index, level in enumerate((2, 4, 5, 3, 5, 2, 1, 3, 4)):
+            painter.setBrush(QColor(scale[f"heat_complete_{level}"]))
+            painter.drawRoundedRect((index % 3) * 12, (index // 3) * 12, 8, 8, 2, 2)
+
+
+def _row_label(text: str, role: str = "FieldTitle") -> QLabel:
+    label = QLabel(text)
+    label.setObjectName(role)
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+    label.setMinimumWidth(0)
+    return label
+
+
+def _rule() -> QFrame:
+    divider = QFrame()
+    divider.setObjectName("InsetDivider")
+    divider.setFixedHeight(1)
+    return divider
+
+
+def _field_row(title: str, control: QWidget, help_text: str = "", height: int = 60) -> QWidget:
+    row = QWidget()
+    row.setObjectName("SettingsRow")
+    row.setMinimumHeight(height)
+    row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 7, 0, 7)
+    layout.setSpacing(12)
+    copy = QVBoxLayout()
+    copy.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+    copy.setSpacing(3)
+    label = _row_label(title)
+    label.setBuddy(control)
+    copy.addWidget(label)
+    row.title = label
+    if help_text:
+        row.help_label = _row_label(help_text, "FieldHelp")
+        copy.addWidget(row.help_label)
+    layout.addLayout(copy, 1)
+    layout.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
+    if not control.accessibleName():
+        control.setAccessibleName(title)
+    if help_text and not control.accessibleDescription():
+        control.setAccessibleDescription(help_text)
+    return row
+
+
+class PreferenceGroup(QWidget):
+    """Keep related controls in one inset panel with a single external heading."""
+
+    def __init__(self, title: str = "") -> None:
+        super().__init__()
+        self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        self.outer = QVBoxLayout(self)
+        self.outer.setContentsMargins(0, 0, 0, 0)
+        self.outer.setSpacing(10)
+        if title:
+            self.heading = _row_label(title, "CardTitle")
+            self.heading.setMinimumHeight(22)
+            self.outer.addWidget(self.heading)
+        self.panel = QWidget()
+        self.panel.setObjectName("SettingsCard")
+        self.panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.body = QVBoxLayout(self.panel)
+        self.body.setContentsMargins(19, 1, 17, 1)
+        self.body.setSpacing(0)
+        self.outer.addWidget(self.panel)
+
+    def add_widget(self, widget: QWidget, *, divider: bool = True) -> None:
+        if self.body.count() and divider:
+            widget.divider = _rule()
+            self.body.addWidget(widget.divider)
+        self.body.addWidget(widget)
+
+    def field(self, title: str, control: QWidget, help_text: str = "", height: int = 60) -> QWidget:
+        row = _field_row(title, control, help_text, height)
+        self.add_widget(row)
+        return row
+
+
+def _titled(title: str, widget: QWidget) -> QWidget:
+    group = QWidget()
+    group.setMinimumWidth(0)
+    group.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+    layout = QVBoxLayout(group)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(10)
+    heading = _row_label(title, "CardTitle")
+    heading.setMinimumHeight(22)
+    layout.addWidget(heading)
+    layout.addWidget(widget)
+    return group
+
+
+def _step_button(name: str, action: Callable[[], None]) -> QPushButton:
+    button = QPushButton()
+    button.setObjectName("StepButton")
+    button.setFixedSize(30, 30)
+    button.setAutoRepeat(True)
+    button.setAutoDefault(False)
+    button.setAccessibleName("Increase" if name == "plus" else "Decrease")
+    _button_icon(button, name)
+    button.clicked.connect(action)
+    return button
+
+
+class SectionDelegate(QStyledItemDelegate):
+    _icons = {
+        "dashboard": "dashboard", "appearance": "palette", "calendar": "calendar-nav",
+        "events": "calendar-clock", "bible_verse": "book-nav", "about_support": "info",
+    }
+
+    def paint(self, painter: QPainter, option: Any, index: Any) -> None:
+        tokens = _palette_tokens()
+        active = bool(option.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        focus = bool(option.state & QStyle.StateFlag.State_HasFocus)
+        rect = option.rect.adjusted(0, 2, 0, -3)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(QColor(tokens["accent_soft" if active else "hover"]) if active or hovered else Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(tokens["focus"]), 1) if focus and self.parent().hasFocus() else Qt.PenStyle.NoPen)
+        painter.drawRoundedRect(rect.adjusted(1, 0, -1, 0), 8, 8)
+        name = self._icons[index.data(Qt.ItemDataRole.UserRole)]
+        ink = tokens["highlight" if active else "secondary"]
+        _asset_icon(name + ("-active" if active else ""), 18, ink).paint(
+            painter, QRect(rect.x() + 12, rect.y() + (rect.height() - 18) // 2, 18, 18)
+        )
+        painter.setFont(_ui_font(13, QFont.Weight.DemiBold if active else QFont.Weight.Medium))
+        painter.setPen(QColor(ink))
+        painter.drawText(rect.adjusted(41, 0, -6, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                         index.data(Qt.ItemDataRole.DisplayRole))
+        painter.restore()
+
+
+class CalendarSample(QWidget):
+    """Preview one actual week, respecting week start, theme and indicator visibility."""
+
+    def __init__(self, owner: Any) -> None:
+        super().__init__()
+        self.owner = owner
+        self.setMinimumHeight(120)
+        self.setAccessibleName("Calendar preview")
+
+    def paintEvent(self, _event: Any) -> None:
+        tokens = _palette_tokens()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        area = self.rect().adjusted(1, 1, -1, -1)
+        gradient = QLinearGradient(0, 0, self.width(), 0)
+        gradient.setColorAt(0, QColor(tokens["accent_soft"]))
+        gradient.setColorAt(1, QColor(tokens["base"]))
+        painter.setPen(QPen(QColor(tokens["border_strong"]), 1))
+        painter.setBrush(gradient)
+        painter.drawRoundedRect(area, 12, 12)
+        forecast = self.owner.forecast_days.value()
+        snapshot = getattr(self.owner.controller, "snapshot", None)
+        facts = snapshot.facts if snapshot is not None else None
+        today = QDate.fromString(facts.scheduling_date, "yyyy-MM-dd") if facts else QDate()
+        if not today.isValid():
+            today = QDate.currentDate()
+
+        def due_on(day: QDate) -> Optional[int]:
+            if not facts or not 0 <= today.daysTo(day) < forecast:
+                return None
+            entry = facts.days.get(day.toString("yyyy-MM-dd"))
+            if entry is None or not entry.reviews_due.is_available:
+                return None
+            return entry.reviews_due.value
+
+        sample = today.addDays(min(17, max(0, forecast - 1)))
+        due = due_on(sample)
+        caption = "Due counts on hover" if forecast else "Forecast off"
+        if due is not None:
+            caption = f"{due:,} review{'s' if due != 1 else ''} due"
+        start_day = int(self.owner.week_start.value("0")) + 1
+        start = sample.addDays(-((sample.dayOfWeek() - start_day) % 7))
+        selected = sample.dayOfWeek() - start_day
+        x = 22
+        painter.setPen(QColor(tokens["highlight"]))
+        painter.setFont(_ui_font(11, QFont.Weight.DemiBold, 1))
+        painter.drawText(x, 37, sample.toString("MMMM yyyy").upper())
+        painter.setPen(QColor(tokens["text"]))
+        painter.setFont(_ui_font(17, QFont.Weight.DemiBold, -.4))
+        painter.drawText(x, 64, sample.toString("dddd, MMM d"))
+        painter.setPen(QColor(tokens["secondary"]))
+        painter.setFont(_ui_font(13))
+        painter.drawText(x, 89, caption)
+        gap = min(64, (self.width() - 215) / 7)
+        if gap < 31:
+            return
+        for i in range(7):
+            day = start.addDays(i)
+            cx = round(self.width() - 12 - gap * (6.5 - i))
+            box = QRect(cx - min(20, int(gap * .43)), 51, min(40, int(gap * .43) * 2), 38)
+            active = i == selected % 7
+            painter.setPen(QColor(tokens["secondary"]))
+            painter.setFont(_ui_font(11))
+            painter.drawText(QRect(cx - 22, 21, 44, 20), Qt.AlignmentFlag.AlignCenter, day.toString("ddd"))
+            painter.setPen(QPen(QColor(tokens["highlight"])) if active else Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(tokens["accent_soft" if active else "window"]))
+            painter.drawRoundedRect(box, 8, 8)
+            painter.setPen(QColor(tokens["highlight" if active else "text" if day.month() == sample.month() else "secondary"]))
+            painter.setFont(_ui_font(13, QFont.Weight.DemiBold))
+            painter.drawText(box, Qt.AlignmentFlag.AlignCenter, day.toString("d"))
+            if self.owner.show_forecast.isChecked() and day > today and due_on(day):
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(tokens["highlight"]))
+                painter.drawRoundedRect(QRect(cx - 7, 81, 14, 3), 1, 1)
+
+
 class SettingsSidebar(QListWidget):
     """Stable desktop rail; compact navigation takes over before wrapping."""
 
@@ -1769,6 +1760,8 @@ class SettingsSidebar(QListWidget):
         super().__init__(parent)
         self.setProperty("hdoPrimitive", _settings_primitive("settings-sidebar"))
         self.setObjectName("SettingsNav")
+        self.setItemDelegate(SectionDelegate(self))
+        self.setMouseTracking(True)
         self.setAccessibleName("Settings sections")
         self.setAccessibleDescription("Choose a Home Screen Dashboard settings section")
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1786,7 +1779,7 @@ class SettingsSidebar(QListWidget):
             if item is None:
                 continue
             item.setSizeHint(
-                QSize(0, max(36, metrics.lineSpacing() + self._ITEM_VERTICAL_INSET))
+                QSize(0, max(45, metrics.lineSpacing() + self._ITEM_VERTICAL_INSET))
             )
 
     def changeEvent(self, event: QEvent) -> None:
@@ -1807,69 +1800,55 @@ class SettingsSidebar(QListWidget):
         )
 
 
-class NeutralSettingsTabBar(QTabBar):
-    """Paint the unused tab-strip remainder with the Settings surface token."""
+def _view_tabs(name: str, *labels: str) -> QTabBar:
+    tabs = QTabBar()
+    tabs.setObjectName("ViewTabs")
+    tabs.setAccessibleName(name)
+    tabs.setDrawBase(False)
+    tabs.setUsesScrollButtons(False)
+    tabs.setElideMode(Qt.TextElideMode.ElideNone)
+    tabs.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+    for label in labels:
+        tabs.addTab(label)
+    return tabs
+
+
+class EventMonthSample(QWidget):
+    """Small decorative calendar for the empty events view."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFixedSize(168, 110)
+        self.setAccessibleName("Calendar event marker")
 
     def paintEvent(self, event: Any) -> None:
-        super().paintEvent(event)
-        last_right = self.tabRect(self.count() - 1).right() + 1 if self.count() else 0
-        if last_right >= self.width():
-            return
-        tokens = getattr(self.window(), "_hdo_theme_tokens", _palette_tokens())
+        tokens = _palette_tokens()
         painter = QPainter(self)
-        painter.fillRect(
-            QRect(last_right, 0, self.width() - last_right, self.height()),
-            QColor(tokens["alternate"]),
-        )
-        painter.setPen(QColor(tokens["border"]))
-        painter.drawLine(last_right, self.height() - 1, self.width(), self.height() - 1)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QColor(tokens["border_strong"]))
+        painter.setBrush(QColor(tokens["window"]))
+        painter.drawRoundedRect(QRectF(.5, .5, 167, 109), 11, 11)
+        painter.setFont(_ui_font(11, QFont.Weight.DemiBold, 1))
+        painter.setPen(QColor(tokens["highlight"]))
+        painter.drawText(16, 27, QDate.currentDate().toString("MMM yyyy").upper())
+        _asset_icon("event-month", 16, tokens["highlight"]).paint(painter, 136, 15, 16, 16)
+        painter.setPen(Qt.PenStyle.NoPen)
+        for index in range(21):
+            painter.setBrush(QColor(tokens["accent_soft"] if index == 11 else tokens["segment"]))
+            painter.drawRoundedRect(17 + 20 * (index % 7), 44 + 19 * (index // 7), 14, 14, 3, 3)
+        painter.translate(104, 70)
+        painter.rotate(45)
+        painter.fillRect(-3, -3, 6, 6, QColor(tokens["warning"]))
+        painter.end()
 
 
-class SettingsTabPanel(QWidget):
-    """Neutral tab strip plus stacked pages without native tab-pane tinting."""
-
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self.setObjectName("EventTabs")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        self._tab_bar = NeutralSettingsTabBar(self)
-        self._tab_bar.setObjectName("EventTabsBar")
-        self._tab_bar.setDocumentMode(True)
-        self._tab_bar.setExpanding(False)
-        self._tab_bar.setElideMode(Qt.TextElideMode.ElideNone)
-        self._tab_bar.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Fixed,
-        )
-        self._tab_bar.setMinimumHeight(EVENT_TAB_STRIP_MIN_HEIGHT)
-        self._pages = QStackedWidget(self)
-        self._pages.setObjectName("EventTabPages")
-        self._pages.setMinimumWidth(0)
-        layout.addWidget(self._tab_bar)
-        layout.addWidget(self._pages, 1)
-        self._tab_bar.currentChanged.connect(self._pages.setCurrentIndex)
-
-    def addTab(self, widget: QWidget, label: str) -> int:
-        page_index = self._pages.addWidget(widget)
-        tab_index = self._tab_bar.addTab(label)
-        if self._tab_bar.count() == 1:
-            self._tab_bar.setCurrentIndex(0)
-            self._pages.setCurrentIndex(0)
-        return min(page_index, tab_index)
-
-    def tabBar(self) -> QTabBar:
-        return self._tab_bar
-
-    def currentIndex(self) -> int:
-        return self._tab_bar.currentIndex()
-
-    def setCurrentIndex(self, index: int) -> None:
-        self._tab_bar.setCurrentIndex(index)
-
-    def setTabText(self, index: int, text: str) -> None:
-        self._tab_bar.setTabText(index, text)
+def _order_dialog_buttons(buttons: QDialogButtonBox) -> None:
+    layout = buttons.layout()
+    layout.setSpacing(10)
+    save = buttons.button(QDialogButtonBox.StandardButton.Save)
+    cancel = buttons.button(QDialogButtonBox.StandardButton.Cancel)
+    if save and cancel and layout.indexOf(save) < layout.indexOf(cancel):
+        layout.setDirection(QBoxLayout.Direction.RightToLeft)
 
 
 class SettingsStatusIndicator(QWidget):
@@ -1935,8 +1914,9 @@ class SettingsFooter(QWidget):
         self.setProperty("hdoPrimitive", _settings_primitive("settings-footer"))
         self.setObjectName("ActionBar")
         self.outer = QVBoxLayout(self)
-        self.outer.setContentsMargins(16, 8, 16, 8)
+        self.outer.setContentsMargins(32, 16, 32, 16)
         self.outer.setSpacing(8)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.error_panel = QWidget(self)
         self.error_panel.setObjectName("SaveErrorPanel")
         error_layout = QGridLayout(self.error_panel)
@@ -2005,50 +1985,15 @@ class SettingsFooter(QWidget):
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
-        self._donate_btn = self._build_donate_button()
-        self.grid.addWidget(self._donate_btn, 0, 0)
-        self.grid.addWidget(self.status_container, 0, 1)
-        self.grid.addWidget(self.left_container, 0, 2)
-        self.grid.addWidget(self.buttons, 0, 3, Qt.AlignmentFlag.AlignRight)
+        self.grid.addWidget(self.left_container, 0, 0)
+        self.grid.addWidget(self.status_container, 0, 1, Qt.AlignmentFlag.AlignLeft)
+        self.grid.addWidget(self.buttons, 0, 2, Qt.AlignmentFlag.AlignRight)
         self.grid.setColumnStretch(1, 1)
+        _order_dialog_buttons(self.buttons)
         self.outer.addLayout(self.grid)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFixedHeight(SETTINGS_FOOTER_MIN_HEIGHT)
         self._compact = False
-
-    def _donate_button_style(self) -> str:
-        image_path = DONATE_IMAGE_PATH.as_posix()
-        return f"""
-            QToolButton#buyMeACoffeeButton {{
-                border: none;
-                border-image: url(\"{image_path}\") 0 0 0 0 stretch stretch;
-                background: transparent;
-                padding: 0px;
-            }}
-            QToolButton#buyMeACoffeeButton:hover {{
-                border: none;
-                border-image: url(\"{image_path}\") 0 0 0 0 stretch stretch;
-                background: transparent;
-            }}
-        """
-
-    def _build_donate_button(self) -> QToolButton:
-        button = QToolButton()
-        button.setObjectName("buyMeACoffeeButton")
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setToolTip(DONATE_TOOLTIP)
-        button.setAccessibleName("Buy Me a Coffee")
-        button.setAccessibleDescription(DONATE_TOOLTIP)
-        button.clicked.connect(_open_donation_page)
-        button.setFixedSize(98, 28)
-        button.setStyleSheet(self._donate_button_style())
-
-        if DONATE_IMAGE_PATH.exists():
-            button.setIcon(QIcon())
-        else:
-            button.setText("Buy me a coffee")
-
-        return button
 
     def inline_width_hint(self) -> int:
         margins = self.grid.contentsMargins()
@@ -2127,38 +2072,6 @@ class SettingsFooterShell(QWidget):
             self._geometry_callback()
 
 
-class SettingsListRow(QListWidgetItem):
-    """Shared safe-text list row for deck and verse management."""
-
-    def __init__(
-        self,
-        text: str,
-        identity: object = None,
-        tooltip: str = "",
-    ) -> None:
-        super().__init__(str(text))
-        application = QApplication.instance()
-        metrics = QFontMetrics(application.font()) if application is not None else None
-        target = max(
-            INTERACTION_TARGET_MIN_PX,
-            metrics.lineSpacing() + 12 if metrics is not None else 0,
-        )
-        width = (
-            metrics.horizontalAdvance(str(text)) + (2 * metrics.lineSpacing())
-            if metrics is not None
-            else 1
-        )
-        self.setData(SETTINGS_ROW_PRIMITIVE_ROLE, _settings_primitive("list-or-table-row"))
-        self.setData(SETTINGS_ROW_TARGET_ROLE, target)
-        self.setData(SETTINGS_ROW_FOCUS_RING_ROLE, FOCUS_RING_PX)
-        self.setData(SETTINGS_ROW_FOCUS_OFFSET_ROLE, FOCUS_RING_OFFSET_PX)
-        self.setSizeHint(QSize(max(1, width), target))
-        if identity is not None:
-            self.setData(Qt.ItemDataRole.UserRole, identity)
-        if tooltip:
-            self.setToolTip(tooltip)
-
-
 class SettingsTableRow(QTreeWidgetItem):
     """Shared safe-text table row with a stable, non-visible identity."""
 
@@ -2193,98 +2106,83 @@ class SettingsTableRow(QTreeWidgetItem):
                 self.setToolTip(column, tooltip)
 
 
-class ElidingLabel(QLabel):
-    """Intentional single-line elision used only for approved row titles."""
-
-    def __init__(self, text: str, parent: Optional[QWidget] = None) -> None:
-        super().__init__("", parent)
-        self._full_text = str(text)
-        self.setTextFormat(Qt.TextFormat.PlainText)
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self._update_text()
-
-    def _update_text(self) -> None:
-        available = max(1, self.width())
-        visible = self.fontMetrics().elidedText(
-            self._full_text,
-            Qt.TextElideMode.ElideRight,
-            available,
-        )
-        super().setText(visible)
-        self.setToolTip(self._full_text if visible != self._full_text else "")
-
-    def resizeEvent(self, event: Any) -> None:
-        self._update_text()
-        super().resizeEvent(event)
-
-
 class EventRowWidget(QWidget):
-    """Shared legible two-line event row with one compact overflow action."""
+    """Readable date tile and direct edit and archive actions."""
 
     def __init__(
         self,
         tree: QTreeWidget,
         item: QTreeWidgetItem,
-        title: str,
-        metadata: str,
-        activate: Optional[Callable[[], None]] = None,
+        event: Mapping[str, Any],
+        status: str,
+        action: Callable[[str], None],
     ) -> None:
         super().__init__(tree)
-        self.tree = tree
-        self.item = item
-        self._activate = activate
         self.setObjectName("EventRow")
-        self.setProperty("pressed", False)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        date = QDate.fromString(event["date"], "yyyy-MM-dd")
+        title = str(event["name"])
+        archived = bool(event.get("archived"))
+        self.setAccessibleName(title)
+        self._tree = tree
+        self._item = item
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 6, 6, 6)
-        layout.setSpacing(8)
+        layout.setContentsMargins(0, 8, 0, 8)
+        layout.setSpacing(14)
+        tile = QWidget()
+        tile.setObjectName("EventTile")
+        tile.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        tile.setMinimumSize(54, 58)
+        tile_layout = QVBoxLayout(tile)
+        tile_layout.setContentsMargins(6, 5, 6, 5)
+        tile_layout.setSpacing(0)
+        tile_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        for label in (_row_label(date.toString("ddd").upper(), "Weekday"), _row_label(date.toString("d"), "MonthDay")):
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setWordWrap(False)
+            tile_layout.addWidget(label)
+        layout.addWidget(tile, 0, Qt.AlignmentFlag.AlignVCenter)
+
         copy = QVBoxLayout()
         copy.setContentsMargins(0, 0, 0, 0)
-        copy.setSpacing(1)
-        self.title = QLabel(title)
-        self.title.setObjectName("EventRowTitle")
-        self.title.setWordWrap(True)
-        self.title.setMaximumHeight((2 * self.title.fontMetrics().lineSpacing()) + 2)
-        self.title.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self.title.setToolTip(title)
-        self.metadata = QLabel(metadata)
-        self.metadata.setObjectName("EventRowMeta")
-        for label in (self.title, self.metadata):
-            label.setTextFormat(Qt.TextFormat.PlainText)
-            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        copy.setSpacing(4)
+        copy.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        self.title = _row_label(title, "EventRowTitle")
+        self.title.setToolTip(html_module.escape(title))
+        self.title.setMaximumHeight(2 * _ui_font(15).pixelSize() + 12)
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        metadata = QLocale.system().toString(date, "dddd, MMMM d, yyyy")
+        if status:
+            metadata += "  ·  " + status
+        self.metadata = _row_label(metadata, "EventRowMeta")
+        self.metadata.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         copy.addWidget(self.title)
         copy.addWidget(self.metadata)
         layout.addLayout(copy, 1)
-        self.overflow = QPushButton("")
-        self.overflow.setObjectName("EventOverflowButton")
-        self.overflow.setIcon(_settings_vector_icon("ellipsis"))
-        self.overflow.setIconSize(QSize(16, 16))
-        self.overflow.setFixedSize(32, 32)
-        layout.addWidget(self.overflow, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.primary = QPushButton("Restore" if archived else "Edit event")
+        _button_icon(self.primary, "discard" if archived else "edit", "text")
+        self.primary.setAccessibleName(f"{self.primary.text()} {title}")
+        self.primary.clicked.connect(lambda: action("archive" if archived else "edit"))
+        layout.addWidget(self.primary)
+        if archived:
+            self.secondary = QPushButton("Delete")
+            self.secondary.setAccessibleName(f"Delete {title} permanently")
+            self.secondary.clicked.connect(lambda: action("delete"))
+        else:
+            self.secondary = _icon_button("archive", f"Archive {title}")
+            self.secondary.setObjectName("HeaderClose")
+            self.secondary.clicked.connect(lambda: action("archive"))
+            # Keep direct deletion available from the row's context menu.
+            delete = QAction("Delete event", self)
+            delete.triggered.connect(lambda: action("delete"))
+            self.addAction(delete)
+            self.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
+        layout.addWidget(self.secondary)
+        _apply_role_fonts(self)
 
     def mousePressEvent(self, event: Any) -> None:
-        self.tree.setCurrentItem(self.item)
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._set_pressed(True)
+        self._tree.setCurrentItem(self._item)
         super().mousePressEvent(event)
-
-    def mouseReleaseEvent(self, event: Any) -> None:
-        self._set_pressed(False)
-        if event.button() == Qt.MouseButton.LeftButton and self._activate is not None:
-            self._activate()
-        super().mouseReleaseEvent(event)
-
-    def leaveEvent(self, event: Any) -> None:
-        self._set_pressed(False)
-        super().leaveEvent(event)
-
-    def _set_pressed(self, pressed: bool) -> None:
-        if bool(self.property("pressed")) == bool(pressed):
-            return
-        self.setProperty("pressed", bool(pressed))
-        self.style().unpolish(self)
-        self.style().polish(self)
-        self.update()
 
 
 class VerseLibraryModel(QAbstractListModel):
@@ -2294,6 +2192,7 @@ class VerseLibraryModel(QAbstractListModel):
         super().__init__(parent)
         self._quotes: List[str] = []
         self._rows: List[tuple[int, str, str]] = []
+        self._entries: List[tuple[int, str, str, str]] = []
         self._filter = ""
         self._current_source_index: Optional[int] = None
         self._pending_source_index: Optional[int] = None
@@ -2307,7 +2206,13 @@ class VerseLibraryModel(QAbstractListModel):
         pending_source_index: Optional[int] = None,
     ) -> None:
         self.beginResetModel()
-        self._quotes = list(quotes)
+        if self._quotes != quotes:
+            self._quotes = list(quotes)
+            self._entries.clear()
+            for position, quote in enumerate(quotes):
+                excerpt, reference = _plain_verse(quote)
+                reference = reference or "Custom verse"
+                self._entries.append((position, reference, excerpt, f"{reference} {excerpt}".casefold()))
         self._filter = str(filter_text or "").strip().casefold()
         self._current_source_index = next(
             (
@@ -2334,18 +2239,11 @@ class VerseLibraryModel(QAbstractListModel):
                     ),
                     None,
                 )
-        self._rows = []
-        for source_index, quote in enumerate(self._quotes):
-            body_value, reference_value = split_quote_reference(quote)
-            body = html_module.unescape(re.sub(r"<[^>]+>", "", body_value)).strip()
-            reference = html_module.unescape(
-                re.sub(r"<[^>]+>", "", reference_value)
-            ).strip() or "Custom verse"
-            excerpt = re.sub(r"\s+", " ", body).strip()
-            searchable = "{} {}".format(reference, excerpt).casefold()
-            if self._filter and self._filter not in searchable:
-                continue
-            self._rows.append((source_index, reference, excerpt))
+        self._rows = [
+            (number, reference, excerpt)
+            for number, reference, excerpt, searchable in self._entries
+            if not self._filter or self._filter in searchable
+        ]
         self.endResetModel()
 
     def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
@@ -2358,7 +2256,7 @@ class VerseLibraryModel(QAbstractListModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return "{} — {}".format(reference, excerpt)
         if role == Qt.ItemDataRole.ToolTipRole:
-            return "{}\n{}".format(reference, excerpt)
+            return html_module.escape("{}\n{}".format(reference, excerpt))
         if role == VERSE_SOURCE_INDEX_ROLE:
             return source_index
         if role == VERSE_REFERENCE_ROLE:
@@ -2393,15 +2291,15 @@ class VerseLibraryModel(QAbstractListModel):
         return len(self._rows)
 
 
-def _two_line_excerpt(text: str, metrics: QFontMetrics, width: int) -> str:
-    """Wrap plain text to two lines and elide only the second line."""
+def _wrapped_excerpt(text: str, metrics: QFontMetrics, width: int, limit: int = 2) -> str:
+    """Wrap plain text and elide only the final visible line."""
 
     words = str(text or "").split()
     if not words:
         return ""
     lines: List[str] = []
     remaining = words
-    for _line in range(2):
+    for _line in range(limit):
         current: List[str] = []
         while remaining:
             candidate = " ".join(current + [remaining[0]])
@@ -2421,83 +2319,63 @@ def _two_line_excerpt(text: str, metrics: QFontMetrics, width: int) -> str:
 
 
 class VerseLibraryDelegate(QStyledItemDelegate):
-    """Two-line, token-painted rows for the complete verse list model."""
+    """Draw just the visible verses, with a larger reading view for one result."""
 
     def sizeHint(self, option: Any, index: QModelIndex) -> QSize:
-        del index
-        metrics = QFontMetrics(option.font)
-        return QSize(max(1, option.rect.width()), max(68, metrics.lineSpacing() * 3 + 20))
+        single = index.model().rowCount() == 1
+        return QSize(1, max(125 if single else 81, option.fontMetrics.lineSpacing() * 3 + 29))
 
     def paint(self, painter: QPainter, option: Any, index: QModelIndex) -> None:
         painter.save()
         view = self.parent()
         tokens = getattr(view.window(), "_hdo_theme_tokens", _palette_tokens())
         rect = option.rect
+        single = index.model().rowCount() == 1
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
-        semantic = bool(index.data(VERSE_CURRENT_ROLE) or index.data(VERSE_PENDING_ROLE))
-        painter.fillRect(rect, QColor(tokens["accent_soft"] if selected or semantic else tokens["base"]))
-        if selected or semantic:
-            painter.fillRect(QRect(rect.left(), rect.top(), 3, rect.height()), QColor(tokens["highlight"]))
-        painter.setPen(QPen(QColor(tokens["border"]), 1))
-        painter.drawLine(rect.bottomLeft(), rect.bottomRight())
+        painter.fillRect(rect, QColor(tokens["accent_soft"] if selected and not single else tokens["base"]))
+        if selected and view.hasFocus():
+            painter.fillRect(rect.left(), rect.top(), 3, rect.height(), QColor(tokens["highlight"]))
+        if not single:
+            painter.setPen(QPen(QColor(tokens["border"]), 1))
+            painter.drawLine(rect.bottomLeft(), rect.bottomRight())
 
-        content = rect.adjusted(34, 8, -48, -8)
-        reference = str(index.data(VERSE_REFERENCE_ROLE) or "Custom verse")
-        if index.data(VERSE_PENDING_ROLE):
-            reference += " · Pending save"
-        elif index.data(VERSE_CURRENT_ROLE):
-            reference += " · Current"
-        excerpt = str(index.data(VERSE_EXCERPT_ROLE) or "")
-        reference_font = QFont(option.font)
-        reference_font.setWeight(QFont.Weight.DemiBold)
-        painter.setFont(reference_font)
-        reference_metrics = QFontMetrics(reference_font)
-        first_line = reference_metrics.elidedText(
-            reference,
-            Qt.TextElideMode.ElideRight,
-            max(1, content.width() - (22 if semantic else 0)),
-        )
+        label = str(index.data(VERSE_REFERENCE_ROLE) or "Custom verse")
+        pending = index.data(VERSE_PENDING_ROLE)
+        badge = "Pending save" if pending else ("Current" if index.data(VERSE_CURRENT_ROLE) else "")
+        x, y = rect.left() + 16, rect.top() + (17 if single else 9)
+        width = max(1, rect.width() - 68)
+        font = _ui_font(17 if single else 14, QFont.Weight.DemiBold, -.25)
+        painter.setFont(font)
+        heading_height = max(20, painter.fontMetrics().height())
+        _asset_icon("book-library", 18, tokens["highlight"]).paint(painter, x, y + (heading_height - 18) // 2, 18, 18)
+        badge_font = _ui_font(11, QFont.Weight.DemiBold)
+        badge_width = QFontMetrics(badge_font).horizontalAdvance(badge) + 18 if badge else 0
+        label = painter.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, max(1, width - badge_width - 44))
         painter.setPen(QColor(tokens["text"]))
-        painter.drawText(
-            QRect(content.left(), content.top(), content.width(), reference_metrics.lineSpacing()),
-            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-            first_line,
-        )
-        indicator = QRect(rect.left() + 12, content.top() + 2, 12, 12)
-        painter.setPen(QPen(QColor(tokens["highlight"] if semantic else tokens["border_strong"]), 1.5))
-        painter.setBrush(QBrush(QColor(tokens["highlight"])) if semantic else QBrush(Qt.BrushStyle.NoBrush))
-        painter.drawEllipse(indicator)
-        if semantic:
+        painter.drawText(QRect(x + 28, y, width - 28, heading_height), int(Qt.AlignmentFlag.AlignVCenter), label)
+        if badge:
+            pill = QRect(x + 40 + painter.fontMetrics().horizontalAdvance(label), y, badge_width, heading_height)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(tokens["highlight_text"]))
-            painter.drawEllipse(indicator.adjusted(4, 4, -4, -4))
-
-        excerpt_font = QFont(option.font)
-        painter.setFont(excerpt_font)
-        excerpt_metrics = QFontMetrics(excerpt_font)
-        excerpt_top = content.top() + reference_metrics.lineSpacing() + 3
-        excerpt_rect = QRect(
-            content.left(),
-            excerpt_top,
-            content.width(),
-            excerpt_metrics.lineSpacing() * 2,
-        )
-        painter.setPen(QColor(tokens["secondary"]))
-        painter.drawText(
-            excerpt_rect,
-            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop),
-            _two_line_excerpt(excerpt, excerpt_metrics, excerpt_rect.width()),
-        )
-        menu_rect = QRect(rect.right() - 39, rect.center().y() - 16, 32, 32)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(tokens["secondary"]))
-        dot_radius = 2
-        for offset in (-6, 0, 6):
-            painter.drawEllipse(
-                QPoint(menu_rect.center().x() + offset, menu_rect.center().y()),
-                dot_radius,
-                dot_radius,
-            )
+            painter.setBrush(QColor(tokens["segment"] if selected and not single else tokens["accent_soft"]))
+            painter.drawRoundedRect(pill, 6, 6)
+            painter.setPen(QColor(tokens["highlight"]))
+            painter.setFont(badge_font)
+            painter.drawText(pill, int(Qt.AlignmentFlag.AlignCenter), badge)
+        y += heading_height + (12 if single else 5)
+        excerpt = str(index.data(VERSE_EXCERPT_ROLE) or "")
+        if single:
+            font = QFont("Source Serif 4")
+            font.setPixelSize(20)
+        else:
+            font = _ui_font(13, QFont.Weight.Normal)
+        painter.setFont(font)
+        painter.setPen(QColor(tokens["text"] if single else tokens["secondary"]))
+        painter.drawText(QRect(x, y, width, rect.bottom() - y - 2),
+                         int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop),
+                         _wrapped_excerpt(excerpt, painter.fontMetrics(), width))
+        icon = _settings_vector_icon("ellipsis")
+        icon.paint(painter, rect.right() - 31, rect.center().y() - 8, 16, 16)
         painter.restore()
 
 
@@ -2512,6 +2390,7 @@ class VerseLibraryView(QListView):
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setItemDelegate(VerseLibraryDelegate(self))
+        self.setUniformItemSizes(True)
         self.setMinimumHeight(68)
         self.setMaximumHeight(16777215)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -2565,41 +2444,13 @@ class ContextualActionGroup(QWidget):
     def add_stretch(self) -> None:
         self.box.addStretch()
 
-class WrappingActionGroup(QWidget):
-    """Horizontal actions that wrap to a second row at minimum width."""
-
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self.setObjectName("ContextualActionGroup")
-        self.setMinimumWidth(0)
-        self.setProperty(
-            "hdoPrimitive",
-            _settings_primitive("contextual-action-group"),
-        )
-        self.grid = QGridLayout(self)
-        self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(6)
-        self.grid.setVerticalSpacing(6)
-        self.widgets: List[QWidget] = []
-
-    def add_widget(self, widget: QWidget) -> None:
-        self.widgets.append(widget)
-        for widget in self.widgets:
-            self.grid.removeWidget(widget)
-        columns = max(1, len(self.widgets))
-        for index, widget in enumerate(self.widgets):
-            self.grid.addWidget(widget, index // columns, index % columns)
-        for column in range(max(1, len(self.widgets))):
-            self.grid.setColumnStretch(column, 1 if column < columns else 0)
-        self.grid.invalidate()
-
-
 class SettingsEditorDialog(QDialog):
     """Shared themed, contained editor shell for Settings-owned modals."""
 
     def __init__(self, parent: QWidget, window_title: str, heading: str) -> None:
         super().__init__(parent)
         self.setObjectName("HomeDashboardEditor")
+        self.setFont(_ui_font(13))
         self.setProperty("hdoPrimitive", _settings_primitive("editor-dialog"))
         self._style_factory = lambda: _editor_style(_editor_tokens(parent))
         self.setStyleSheet(self._style_factory())
@@ -2614,11 +2465,15 @@ class SettingsEditorDialog(QDialog):
         self.header = QWidget(self)
         self.header.setObjectName("EditorHeader")
         header_layout = QHBoxLayout(self.header)
-        header_layout.setContentsMargins(20, 14, 20, 14)
+        header_layout.setContentsMargins(24, 20, 20, 8)
         title = QLabel(heading or window_title, self.header)
-        title.setObjectName("PageTitle")
+        title.setObjectName("EditorTitle")
         title.setWordWrap(True)
-        header_layout.addWidget(title)
+        header_layout.addWidget(title, 1)
+        close = _icon_button("close-editor", f"Cancel {window_title.lower()}", self.header)
+        close.setAutoDefault(False)
+        close.clicked.connect(self.reject)
+        header_layout.addWidget(close)
         root.addWidget(self.header)
 
         self.scroll = QScrollArea(self)
@@ -2629,7 +2484,7 @@ class SettingsEditorDialog(QDialog):
         self.body.setObjectName("EditorBody")
         self.body_layout = QVBoxLayout(self.body)
         self.body_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
-        self.body_layout.setContentsMargins(20, 16, 20, 20)
+        self.body_layout.setContentsMargins(24, 12, 24, 20)
         self.body_layout.setSpacing(12)
         self.scroll.setWidget(self.body)
         root.addWidget(self.scroll, 1)
@@ -2638,13 +2493,14 @@ class SettingsEditorDialog(QDialog):
         self.footer.setObjectName("EditorFooter")
         self.footer.setFixedHeight(SETTINGS_FOOTER_MIN_HEIGHT)
         self.footer_layout = QHBoxLayout(self.footer)
-        self.footer_layout.setContentsMargins(20, 8, 20, 8)
+        self.footer_layout.setContentsMargins(24, 8, 24, 8)
         self.footer_layout.setSpacing(8)
         self.footer_layout.addStretch()
         root.addWidget(self.footer)
         _apply_role_fonts(self)
 
     def set_footer_buttons(self, buttons: QDialogButtonBox) -> None:
+        _order_dialog_buttons(buttons)
         self.footer_layout.addWidget(buttons)
 
     def add_footer_action(self, button: QPushButton) -> None:
@@ -2660,7 +2516,11 @@ class SettingsEditorDialog(QDialog):
         self.open()
         if self.isVisible():
             loop.exec()
-        return QDialog.DialogCode(self.result())
+        result = QDialog.DialogCode(self.result())
+        # The caller reads the fields synchronously before returning to Qt.
+        # Release this one-use editor even if Settings stays open for hours.
+        self.deleteLater()
+        return result
 
     def _fit_editor(
         self,
@@ -2690,8 +2550,8 @@ class SettingsEditorDialog(QDialog):
             min(parent_height, screen_geometry.height() if screen_geometry is not None else parent_height)
             - (3 * line_height),
         )
-        preferred_width = max(480, min(540, (preferred_columns * column_width) + (4 * line_height)))
-        minimum_width = max(480, min(540, (minimum_columns * column_width) + (4 * line_height)))
+        preferred_width = max(476, min(540, (preferred_columns * column_width) + (4 * line_height)))
+        minimum_width = max(476, min(540, (minimum_columns * column_width) + (4 * line_height)))
         self.body_layout.activate()
         preferred_height = max(
             preferred_lines * line_height,
@@ -2704,7 +2564,7 @@ class SettingsEditorDialog(QDialog):
             int(parent_height * 0.8),
         )
         height = min(available_height, maximum_body_height, max(minimum_height, preferred_height))
-        self.setMinimumSize(min(width, 480), min(height, minimum_height))
+        self.setMinimumSize(min(width, 476), min(height, minimum_height))
         self.setMaximumWidth(min(540, available_width))
         self.setMaximumHeight(min(available_height, maximum_body_height))
         self.resize(width, height)
@@ -2806,15 +2666,16 @@ class HistoryRangeCombo(QComboBox):
 
     def value(self) -> int:
         value = self.currentData()
-        return int(value) if value in {"90", "180", "365"} else 0
+        return int(value) if isinstance(value, str) and value.isdecimal() else 0
 
     def setValue(self, value: object) -> None:
-        try:
-            candidate = str(int(value))
-        except (TypeError, ValueError, OverflowError):
-            candidate = "all"
-        index = self.findData(candidate if candidate in {"90", "180", "365"} else "all")
-        self.setCurrentIndex(max(0, index))
+        choice = history_range_choice(value, "")
+        self.set_choice(choice)
+
+    def set_choice(self, choice: str) -> None:
+        if choice.isdecimal() and self.findData(choice) < 0:
+            self.insertItem(1, f"Last {choice} days", choice)
+        self.setCurrentIndex(max(0, self.findData(choice)))
 
 
 class SuffixNumberField(QWidget):
@@ -2841,12 +2702,20 @@ class SuffixNumberField(QWidget):
         self.editor.setObjectName("SuffixNumberEditor")
         self.editor.setValidator(QIntValidator(self._minimum, self._maximum, self.editor))
         self.editor.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.editor.setMinimumWidth(56)
-        self.editor.setMaximumWidth(76)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setFixedSize(140, 34)
+        layout.setContentsMargins(2, 1, 2, 1)
+        self.editor.setFixedWidth(33 if suffix == "%" else 30)
+        self.minus = _step_button("minus", lambda: self.setValue(self.value() - 1))
+        self.plus = _step_button("plus", lambda: self.setValue(self.value() + 1))
         self.suffix_label = QLabel(suffix, self)
         self.suffix_label.setObjectName("NumberSuffix")
+        layout.addWidget(self.minus)
+        layout.addStretch()
         layout.addWidget(self.editor)
         layout.addWidget(self.suffix_label)
+        layout.addStretch()
+        layout.addWidget(self.plus)
         self.editor.editingFinished.connect(self._commit)
         self.editor.textChanged.connect(self._refresh_validation_state)
         self._refresh_validation_state()
@@ -2882,6 +2751,8 @@ class SuffixNumberField(QWidget):
     def setAccessibleName(self, name: str) -> None:
         super().setAccessibleName(name)
         self.editor.setAccessibleName(name)
+        self.minus.setAccessibleName(f"Decrease {name}")
+        self.plus.setAccessibleName(f"Increase {name}")
 
     def setAccessibleDescription(self, description: str) -> None:
         super().setAccessibleDescription(description)
@@ -2898,6 +2769,10 @@ class SuffixNumberField(QWidget):
 
     def _refresh_validation_state(self, *_args: object) -> None:
         invalid = not self.is_valid()
+        self.minus.setEnabled(self.value() > self._minimum)
+        self.plus.setEnabled(self.value() < self._maximum)
+        if self.editor.property("invalid") == invalid:
+            return
         self.editor.setProperty("invalid", invalid)
         self.editor.setToolTip(
             "Enter a value from {} to {}.".format(self._minimum, self._maximum)
@@ -2907,27 +2782,6 @@ class SuffixNumberField(QWidget):
         style = self.editor.style()
         style.unpolish(self.editor)
         style.polish(self.editor)
-
-
-class VerseSizeSpinBox(QSpinBox):
-    """Native, visibly interactive verse-size stepper with draft helpers."""
-
-    def __init__(self, value: int, parent: Optional[QWidget] = None) -> None:
-        super().__init__(parent)
-        self.setRange(8, 96)
-        self.setSuffix(" px")
-        self.setValue(int(value))
-        self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
-        self.setKeyboardTracking(False)
-        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.setMinimumWidth(104)
-        self.editor = self.lineEdit()
-
-    def is_valid(self) -> bool:
-        return bool(self.hasAcceptableInput())
-
-    def connect_changed(self, callback: Callable[..., None]) -> None:
-        self.valueChanged.connect(callback)
 
 
 class TextEditDialog(SettingsEditorDialog):
@@ -3051,9 +2905,7 @@ class EventEditDialog(SettingsEditorDialog):
             "Edit event" if item else "Add event",
             "",
         )
-        form = QFormLayout()
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.body_layout.setSpacing(9)
         self.name = QLineEdit(str(item.get("name", "")) if item else "")
         self.name.setMaxLength(160)
         self.name.setMinimumWidth(280)
@@ -3061,7 +2913,7 @@ class EventEditDialog(SettingsEditorDialog):
         self.name.setCursorPosition(0)
         _set_accessibility(self.name, "Event name", "Required. Up to 160 characters.")
         self.name_help = QLabel(
-            "The calendar shows an event marker. Select the date to view its full name."
+            "Select the marked date on the calendar to see the event name."
         )
         self.name_help.setObjectName("EditorHelp")
         self.name_help.setWordWrap(True)
@@ -3081,19 +2933,29 @@ class EventEditDialog(SettingsEditorDialog):
         value = str(item.get("date", "")) if item else initial_date
         parsed = QDate.fromString(value, "yyyy-MM-dd") if value else QDate.currentDate()
         self.date.setDate(parsed if parsed.isValid() else QDate.currentDate())
-        name_label_row = QWidget()
-        name_label_layout = QHBoxLayout(name_label_row)
-        name_label_layout.setContentsMargins(0, 0, 0, 0)
-        name_label_layout.addWidget(QLabel("Name"))
-        name_label_layout.addStretch()
-        name_label_layout.addWidget(self.name_count)
-        form.addRow(name_label_row)
-        form.addRow(self.name)
-        form.addRow("Date", self.date)
-        form.addRow("", self.validation_label)
-        form.addRow(self.name_help)
-        form.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        self.body_layout.addLayout(form)
+        self.date._hdo_select_chevron = SelectChevron(self.date)
+        date_input = self.date.findChild(QLineEdit)
+        if date_input is not None:
+            date_input.addAction(_asset_icon("event-day", 16, _palette_tokens()["secondary"]), QLineEdit.ActionPosition.LeadingPosition)
+        name_label = _row_label("Event name")
+        name_label.setBuddy(self.name)
+        name_row = QHBoxLayout()
+        name_row.addWidget(name_label, 1)
+        name_row.addWidget(self.name_count)
+        self.body_layout.addLayout(name_row)
+        self.body_layout.addWidget(self.name)
+        self.body_layout.addWidget(self.validation_label)
+        self.body_layout.addSpacing(10)
+        date_label = _row_label("Date")
+        date_label.setBuddy(self.date)
+        self.body_layout.addWidget(date_label)
+        self.body_layout.addWidget(self.date)
+        self.body_layout.addSpacing(12)
+        help_row = QHBoxLayout()
+        help_row.setSpacing(7)
+        help_row.addWidget(_row_label("◆", "EventDiamond"))
+        help_row.addWidget(self.name_help, 1)
+        self.body_layout.addLayout(help_row)
         self.body_layout.addStretch(1)
         self._archive_requested = False
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
@@ -3111,19 +2973,21 @@ class EventEditDialog(SettingsEditorDialog):
             self.add_footer_action(archive_button)
         self.set_footer_buttons(buttons)
         self._update_name_count(self.name.text())
-        self._fit_editor(60, 42, 16, 12)
+        self._fit_editor(48, 42, 23, 15)
+        self.name.setFocus()
 
     def _update_name_count(self, value: str) -> None:
-        self.name_count.setText("{} of 160 characters.".format(len(value)))
+        self.name_count.setText(f"{len(value)} / 160")
         valid = bool(value.strip())
         self.validation_label.setText("" if valid else "Enter an event name.")
-        self.validation_label.setVisible(not valid)
+        self.validation_label.setVisible(bool(value) and not valid)
         if self.apply_button is not None:
             self.apply_button.setEnabled(valid)
 
     def _accept_if_valid(self) -> None:
         if not self.name.text().strip():
             self.validation_label.setText("Enter an event name.")
+            self.validation_label.show()
             self.name.setFocus()
             return
         self.accept()
@@ -3131,6 +2995,7 @@ class EventEditDialog(SettingsEditorDialog):
     def _request_archive(self) -> None:
         if not self.name.text().strip():
             self.validation_label.setText("Enter an event name.")
+            self.validation_label.show()
             self.name.setFocus()
             return
         self._archive_requested = True
@@ -3276,6 +3141,7 @@ class SettingsDialog(QDialog):
         self._staged_deleted_quotes: List[str] = []
         self._font_family_touched = False
         self._font_color_invalid = False
+        self.section_resets: Dict[str, QPushButton] = {}
         self.page_indices: Dict[str, int] = {}
         self.nav_rows: Dict[str, int] = {}
         self.selected_event_date = selected_event_date
@@ -3321,6 +3187,7 @@ class SettingsDialog(QDialog):
         self._syncing_navigation = False
         self._geometry_settings = QSettings()
         self.setObjectName("HomeDashboardSettings")
+        self.setFont(_ui_font(13))
         self.setWindowTitle("Home Screen Dashboard Settings")
         self._apply_initial_window_geometry(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -3361,20 +3228,39 @@ class SettingsDialog(QDialog):
         self.sidebar_panel.setObjectName("SettingsSidebarPanel")
         self.sidebar_panel.setFixedWidth(SETTINGS_SIDEBAR_WIDTH)
         sidebar_layout = QVBoxLayout(self.sidebar_panel)
-        sidebar_layout.setContentsMargins(16, 18, 16, 16)
-        sidebar_layout.setSpacing(8)
-        self.sidebar_title = QLabel("Home Screen Dashboard")
-        self.sidebar_title.setObjectName("GlobalTitle")
-        self.sidebar_title.setWordWrap(True)
-        self.sidebar_version = QLabel(
-            "Version {}".format(_manifest_metadata().get("human_version", "1.9.2"))
-        )
+        sidebar_layout.setContentsMargins(16, 29, 16, 16)
+        sidebar_layout.setSpacing(0)
+        brand = QHBoxLayout()
+        brand.setContentsMargins(11, 0, 0, 0)
+        brand.setSpacing(12)
+        brand.addWidget(DashboardMark())
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        self.sidebar_title = _row_label("Home Screen", "GlobalTitle")
+        self.sidebar_title.setAccessibleName("Home Screen Dashboard")
+        words.addWidget(self.sidebar_title)
+        words.addWidget(_row_label("Dashboard", "BrandSubtitle"))
+        brand.addLayout(words, 1)
+        sidebar_layout.addLayout(brand)
+        sidebar_layout.addSpacing(39)
+        self.sidebar_version = QLabel("SETTINGS")
         self.sidebar_version.setObjectName("SidebarVersion")
-        sidebar_layout.addWidget(self.sidebar_title)
+        self.sidebar_version.setContentsMargins(12, 0, 0, 0)
         sidebar_layout.addWidget(self.sidebar_version)
-        sidebar_layout.addSpacing(12)
+        sidebar_layout.addSpacing(10)
         self.nav = SettingsSidebar(self.sidebar_panel)
         sidebar_layout.addWidget(self.nav, 1)
+        sidebar_layout.addWidget(_rule())
+        sidebar_layout.addSpacing(12)
+        self.about_link = QPushButton(SECTION_LABELS["about_support"].replace("&", "&&"))
+        self.about_link.setAccessibleName(SECTION_LABELS["about_support"])
+        self.about_link.setObjectName("AboutLink")
+        self.about_link.setCheckable(True)
+        self.about_link.setAutoDefault(False)
+        self.about_link.setFixedHeight(40)
+        _button_icon(self.about_link, "info", size=18)
+        self.about_link.clicked.connect(lambda: self._show_section("about_support", "nav"))
+        sidebar_layout.addWidget(self.about_link)
         outer.addWidget(self.sidebar_panel, 0, 0, 4, 1)
 
         self.header_shell = QWidget()
@@ -3425,7 +3311,8 @@ class SettingsDialog(QDialog):
         self.revert_button = QPushButton("Discard changes")
         self.revert_button.setObjectName("LinkButton")
         self.revert_button.clicked.connect(self._request_revert_changes)
-        self.revert_button.hide()
+        _button_icon(self.revert_button, "discard", size=14)
+        self.revert_button.setEnabled(False)
         self.footer.add_left_widget(self.revert_button)
         self.save_error = self.footer.error_label
         self.status_label = self.footer.status_label
@@ -3434,7 +3321,7 @@ class SettingsDialog(QDialog):
         if self.save_button is not None:
             self.save_button.setText("Save changes")
             self.save_button.setObjectName("PrimaryButton")
-            self.save_button.setMinimumWidth(124)
+            self.save_button.setMinimumWidth(134)
             self.save_button.setEnabled(False)
             _set_accessibility(
                 self.save_button,
@@ -3444,6 +3331,7 @@ class SettingsDialog(QDialog):
         self.close_button = self.buttons.button(QDialogButtonBox.StandardButton.Cancel)
         if self.close_button is not None:
             self.close_button.setText("Close")
+            self.close_button.setMinimumWidth(84)
             _set_accessibility(self.close_button, "Close", "Close Settings, confirming before discarding unsaved changes.")
         self.buttons.accepted.connect(self._save)
         self.buttons.rejected.connect(self.request_close)
@@ -3452,7 +3340,7 @@ class SettingsDialog(QDialog):
         # the fixed action footer, so neither can cover the other.
         self.footer.error_panel.setParent(self.settings_shell)
         error_region = QHBoxLayout()
-        error_region.setContentsMargins(24, 8, 24, 8)
+        error_region.setContentsMargins(32, 0, 32, 0)
         error_region.addWidget(self.footer.error_panel)
         outer.addLayout(error_region, 2, 1)
 
@@ -3462,6 +3350,8 @@ class SettingsDialog(QDialog):
         undo_layout.setContentsMargins(10, 6, 8, 6)
         self.undo_message = QLabel("")
         self.undo_message.setWordWrap(True)
+        self.undo_message.setTextFormat(Qt.TextFormat.PlainText)
+        self.undo_message.setMinimumWidth(0)
         self.undo_button = QPushButton("Undo")
         self.undo_button.setObjectName("LinkButton")
         self.undo_button.clicked.connect(self._undo_reset)
@@ -3664,11 +3554,6 @@ class SettingsDialog(QDialog):
 
     def showEvent(self, event: Any) -> None:
         super().showEvent(event)
-        # QTabBar's final styled size is only reliable after the dialog has
-        # been polished. Refit the zero-row Events panel then so its selected
-        # tab label cannot be clipped by the panel's fixed height.
-        if hasattr(self, "event_tabs"):
-            QTimer.singleShot(0, self._update_event_actions)
         if not self._post_show_clamp_done:
             self._post_show_clamp_done = True
             QTimer.singleShot(0, self._correct_decorated_frame_if_needed)
@@ -3700,10 +3585,6 @@ class SettingsDialog(QDialog):
         super().resizeEvent(event)
         if hasattr(self, "_dialog_layout"):
             self._update_settings_shell_margins()
-        if hasattr(self, "appearance_grid"):
-            QTimer.singleShot(0, self._reflow_compact_grids)
-        if hasattr(self, "calendar_cards_grid"):
-            QTimer.singleShot(0, self._reflow_page_card_grids)
         if hasattr(self, "body_shell"):
             QTimer.singleShot(0, self._apply_responsive_layout)
 
@@ -3743,6 +3624,8 @@ class SettingsDialog(QDialog):
         item.setData(Qt.ItemDataRole.UserRole, section_id)
         item.setData(Qt.ItemDataRole.AccessibleTextRole, name)
         self.nav.addItem(item)
+        if section_id == "about_support":
+            item.setHidden(True)
         self.compact_nav.addItem(name, section_id)
         self.nav.refresh_item_sizes()
         self.nav_rows[section_id] = self.nav.count() - 1
@@ -3751,6 +3634,23 @@ class SettingsDialog(QDialog):
         header = getattr(page, "_hdo_page_header", None)
         if isinstance(header, QWidget):
             header.setAccessibleName("{} settings header".format(name))
+            actions = page._hdo_header_actions
+            if section_id in {"dashboard", "calendar", "appearance", "bible_verse"}:
+                reset = QPushButton("Reset section")
+                reset.setObjectName("LinkButton")
+                reset.setAutoDefault(False)
+                reset.setAccessibleName(f"Reset {name} to defaults")
+                reset.setToolTip("Restore this section’s preferences. Events and verses are kept.")
+                _button_icon(reset, "reset", size=14)
+                reset.clicked.connect(self._reset_current_section)
+                self.section_resets[section_id] = reset
+                actions.addWidget(reset)
+            close = _icon_button("close", "Close settings")
+            close.setAutoDefault(False)
+            close.setObjectName("HeaderClose")
+            close.clicked.connect(self.request_close)
+            actions.addWidget(close)
+            page._hdo_header_actions_host.show()
             self.header_stack.addWidget(header)
         scroll = QScrollArea()
         scroll.setObjectName("SettingsScrollBody")
@@ -3769,10 +3669,6 @@ class SettingsDialog(QDialog):
                 margins.bottom(),
             )
         self.stack.addWidget(scroll)
-        if section_id == "bible_verse":
-            scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            page.setMinimumSize(0, 0)
-            page.layout().setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
 
     def open_page(
         self,
@@ -3792,9 +3688,12 @@ class SettingsDialog(QDialog):
             self._set_bible_view("display" if anchor == "display" else "library")
         if section_id == "events" and selected_event_date:
             self._select_event_date(selected_event_date)
-        if section_id == "events" and selected_event_id:
-            self._refresh_event_lists(select_event_id=selected_event_id)
-            QTimer.singleShot(0, self._edit_event)
+        if section_id == "events" and anchor == "add":
+            QTimer.singleShot(0, self._add_event)
+        elif section_id == "events" and selected_event_id:
+            # A dashboard event can disappear while the settings window opens.
+            # Resolve its ID again before editing to avoid acting on another row.
+            QTimer.singleShot(0, lambda: self._invoke_event_action(selected_event_id, False, "edit"))
 
     def _nav_changed(self, row: int) -> None:
         if self._syncing_navigation:
@@ -3815,6 +3714,11 @@ class SettingsDialog(QDialog):
 
     def _show_section(self, section_id: str, source: str = "") -> None:
         self.current_section = section_id
+        if section_id == "bible_verse":
+            self._update_bible_appearance_preview()
+        about = section_id == "about_support"
+        self.about_link.setChecked(about)
+        _button_icon(self.about_link, "info-active" if about else "info", "highlight" if about else "secondary", 18)
         page_index = self.page_indices[section_id]
         self.stack.setCurrentIndex(page_index)
         self.header_stack.setCurrentIndex(page_index)
@@ -3936,8 +3840,6 @@ class SettingsDialog(QDialog):
             spin.setMaximumWidth(120)
         for form in self.findChildren(QFormLayout):
             form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-        if hasattr(self, "appearance_grid"):
-            self._reflow_compact_grids()
         if hasattr(self, "active_events"):
             self._fit_event_tree(self.active_events)
             self._fit_event_tree(self.archived_events)
@@ -3951,7 +3853,7 @@ class SettingsDialog(QDialog):
             QTimer.singleShot(0, lambda: self._settle_dashboard_anchor(anchor, -1, 0))
 
     def _fit_header_height(self) -> None:
-        """Keep the canonical header at 72 px and grow only for larger fonts."""
+        """Allow additional height for long labels and larger application fonts."""
 
         if not hasattr(self, "header_stack"):
             return
@@ -3982,415 +3884,90 @@ class SettingsDialog(QDialog):
                 )
         if hasattr(self, "event_toolbar_grid"):
             self._reflow_event_toolbar()
-        if hasattr(self, "quote_toolbar_grid"):
-            self._reflow_quote_toolbar()
         if hasattr(self, "quote_list"):
             self._fit_quote_list()
         if hasattr(self, "active_events"):
             self._fit_event_tree(self.active_events)
             self._fit_event_tree(self.archived_events)
-        if hasattr(self, "calendar_cards_grid"):
-            self._reflow_page_card_grids()
-
-    def _create_appearance_card(self) -> SettingsCard:
-        card = SettingsCard(
-            "Appearance",
-            "",
-            "Reset",
-        )
-        self.appearance_card = card
-        if card.reset_button is not None:
-            card.reset_button.clicked.connect(
-                lambda: self._reset_card("appearance", "Appearance")
-            )
-        appearance = self.staged["appearance"]
-        self.preset = ChoiceCardGroup([(name, name) for name in PRESETS], appearance["preset"], "Dashboard theme")
-        _set_accessibility(
-            self.preset,
-            "Dashboard theme",
-            "Choose one of four fully audited dashboard palettes.",
-        )
-        self.heatmap_preset = ChoiceCardGroup([], "", "Calendar heatmap palette", palette_cards=True)
-        self.heatmap_preset.setAccessibleDescription(
-            "Choose the calendar heatmap colors for the selected dashboard theme."
-        )
-        self._refresh_heatmap_preset_options()
-        self.heatmap_preset.currentIndexChanged.connect(
-            self._heatmap_preset_changed
-        )
-        self.mode = SegmentedControl(
-            [("Follow Anki", "auto"), ("Light", "light"), ("Dark", "dark")],
-            appearance["mode"],
-            "Dashboard color mode",
-        )
-        self.mode.set_option_width(92)
-        self.mode.setMinimumWidth(0)
-        _set_accessibility(
-            self.mode,
-            "Dashboard color mode",
-            "Follow Anki automatically, or keep the dashboard in light or dark mode.",
-        )
-        self.mode.connect_changed(self._refresh_heatmap_palette_preview)
-        self.preset.currentIndexChanged.connect(self._dashboard_theme_changed)
-        opacity_row, self.opacity_slider, self.opacity = _paired_slider(
-            94, 100, appearance["opacity"], " %"
-        )
-        _set_accessibility(
-            self.opacity_slider,
-            "Panel opacity slider",
-            "Higher values make dashboard cards more solid and easier to separate from the background.",
-        )
-        _set_accessibility(self.opacity, "Panel opacity value")
-        text_scale_row, self.text_scale_slider, self.text_scale = _paired_slider(
-            90, 150, appearance["text_scale"], " %", editable=True
-        )
-        _set_accessibility(
-            self.text_scale_slider,
-            "Dashboard text scale slider",
-            "Scales dashboard text while retaining responsive layout.",
-        )
-        _set_accessibility(self.text_scale, "Dashboard text scale value")
-        scale_markers = SliderScaleMarkers(
-            self.text_scale_slider,
-            [(90, "90%"), (100, "100% default"), (150, "150%")],
-        )
-        text_scale_control = QWidget()
-        text_scale_control_layout = QVBoxLayout(text_scale_control)
-        text_scale_control_layout.setContentsMargins(0, 0, 0, 0)
-        text_scale_control_layout.setSpacing(2)
-        text_scale_control_layout.addWidget(text_scale_row)
-        text_scale_control_layout.addWidget(scale_markers)
-        self.dashboard_theme_field = _stacked_field(
-            "Dashboard theme",
-            "",
-            self.preset,
-        )
-        self.heatmap_palette_field = _stacked_field(
-            "Calendar heatmap palette",
-            "Colors used for calendar intensity within the selected theme.",
-            self.heatmap_preset,
-        )
-        self.dashboard_mode_field = _stacked_field(
-            "Dashboard color mode",
-            "",
-            self.mode,
-        )
-        self.dashboard_scale_field = _stacked_field(
-            "Dashboard scale",
-            "",
-            text_scale_control,
-        )
-        self.appearance_fields = [
-            self.dashboard_theme_field,
-            self.heatmap_palette_field,
-            self.dashboard_mode_field,
-            self.dashboard_scale_field,
-        ]
-        self.opacity_field = _stacked_field(
-            "Card opacity",
-            "Affects dashboard cards. High Contrast stays opaque while preserving this value.",
-            opacity_row,
-        )
-        self.appearance_grid = QGridLayout()
-        self.appearance_grid.setContentsMargins(0, 0, 0, 0)
-        self.appearance_grid.setHorizontalSpacing(14)
-        self.appearance_grid.setVerticalSpacing(10)
-        self.appearance_advanced = QWidget()
-        advanced_form = QFormLayout(self.appearance_advanced)
-        advanced_form.setContentsMargins(0, 0, 0, 0)
-        advanced_form.setVerticalSpacing(10)
-        blur_row, self.blur_slider, self.blur = _paired_slider(
-            0, 16, int(appearance.get("blur", 12)), " px"
-        )
-        _set_accessibility(self.blur_slider, "Card blur slider")
-        _set_accessibility(self.blur, "Card blur value")
-        self.home_screen_position = _combo(
-            [
-                ("Above other add-on panels", "top"),
-                ("Below other add-on panels", "bottom"),
-            ],
-            self.staged["home_screen"]["position"],
-        )
-        _set_accessibility(
-            self.home_screen_position,
-            "Dashboard panel position",
-            "Place the dashboard first or last among injected add-on panels.",
-        )
-        self.blur_field_label = _field_label(
-            "Card blur",
-            "Softens the background behind Sapphire Glass cards.",
-        )
-        self.blur_availability = QLabel("Available with Sapphire Glass")
-        self.blur_availability.setObjectName("FieldHelp")
-        self.blur_availability.setWordWrap(True)
-        blur_control = QWidget()
-        blur_control_layout = QVBoxLayout(blur_control)
-        blur_control_layout.setContentsMargins(0, 0, 0, 0)
-        blur_control_layout.setSpacing(4)
-        blur_control_layout.addWidget(blur_row)
-        blur_control_layout.addWidget(self.blur_availability)
-        self.blur_field = blur_control
-        advanced_form.addRow(self.opacity_field)
-        advanced_form.addRow(self.blur_field_label, self.blur_field)
-        self.appearance_advanced_button = DisclosureHeader(
-            "Advanced appearance",
-            self.appearance_advanced,
-            "Show card opacity and blur controls.",
-        )
-        self.appearance_controls = QWidget()
-        appearance_controls_layout = QVBoxLayout(self.appearance_controls)
-        appearance_controls_layout.setContentsMargins(0, 0, 0, 0)
-        appearance_controls_layout.setSpacing(10)
-        appearance_controls_layout.addLayout(self.appearance_grid)
-        appearance_scope_help = QLabel(
-            "These options affect the dashboard, not this settings window."
-        )
-        appearance_scope_help.setObjectName("FieldHelp")
-        appearance_scope_help.setWordWrap(True)
-        appearance_controls_layout.addWidget(appearance_scope_help)
-        appearance_controls_layout.addWidget(self.appearance_advanced_button)
-        appearance_controls_layout.addWidget(self.appearance_advanced)
-        card.add_widget(self.appearance_controls)
-        self._reflow_compact_grids()
-        self._update_glass_controls()
-        return card
 
     def _build_dashboard_page(self) -> None:
-        page, layout, form = _page(
-            "Dashboard",
-            "Choose your sections, study preferences, and included decks.",
+        page, layout = _page(
+            "Dashboard", "Choose where the dashboard appears and how Anki counts your study activity."
         )
-        # The page root never owns fields; each group has a quiet, resettable
-        # card. Remove the empty compatibility form inserted by ``_page``.
-        layout.removeItem(form)
-        self.dashboard_anchors: Dict[str, QWidget] = {}
-        appearance_card = self._create_appearance_card()
-
-        study_card = SettingsCard("Study metrics", "", "Reset")
-        self.study_metrics_card = study_card
-        if study_card.reset_button is not None:
-            study_card.reset_button.clicked.connect(
-                lambda: self._reset_card("study_metrics", "Study metrics")
-            )
+        self.home_screen_position = _combo(
+            [("Above other add-on panels", "top"), ("Below other add-on panels", "bottom")],
+            self.staged["home_screen"]["position"],
+        )
+        self.home_screen_position.setFixedWidth(246)
+        self.placement_card = PreferenceGroup("Layout")
+        self.placement_card.field("Panel position", self.home_screen_position,
+                                  "Anki’s deck list always stays above add-on panels.", 66)
+        layout.addWidget(self.placement_card)
 
         self.pace_unit = _combo(
             [("Seconds per card", "seconds_per_card"), ("Cards per minute", "cards_per_minute")],
             self.staged["study"]["pace_unit"],
         )
-        _set_accessibility(
-            self.pace_unit,
-            "Pace format",
-            "Changes how pace is displayed.",
-        )
-        self.retention_target = SuffixNumberField(
-            50,
-            100,
-            int(self.staged["study"].get("retention_target", 80)),
-            "%",
-        )
-        _set_accessibility(
-            self.retention_target,
-            "Retention goal",
-            "Used to color retention status.",
-        )
-        new_row, self.include_rescheduled = _switch_row(
-            "Count manually rescheduled cards as new",
-            "Counts the first qualifying answer after a manual reschedule.",
-            self.staged["new_cards"]["include_rescheduled"],
-        )
-        self.study_metric_fields = [
-            _stacked_field(
-                "Pace format",
-                "Changes how pace is displayed.",
-                self.pace_unit,
-            ),
-            _stacked_field(
-                "Retention goal",
-                "Used to color retention status.",
-                self.retention_target,
-            ),
-        ]
-        self.study_metrics_grid = QGridLayout()
-        self.study_metrics_grid.setContentsMargins(0, 0, 0, 0)
-        self.study_metrics_grid.setHorizontalSpacing(18)
-        self.study_metrics_grid.setVerticalSpacing(12)
-        self.study_metrics_grid.addWidget(self.study_metric_fields[0], 0, 0)
-        self.study_metrics_grid.addWidget(self.study_metric_fields[1], 0, 1)
-        self.study_metrics_grid.addWidget(new_row, 1, 0, 1, 2)
-        self.study_metrics_grid.setColumnStretch(0, 1)
-        self.study_metrics_grid.setColumnStretch(1, 1)
-        study_card.add_layout(self.study_metrics_grid)
-
+        self.pace_unit.setFixedWidth(202)
+        self.retention_target = SuffixNumberField(50, 100, self.staged["study"]["retention_target"], "%")
+        self.include_rescheduled = SettingsSwitch(self.staged["new_cards"]["include_rescheduled"])
+        self.study_metrics_card = PreferenceGroup("Study preferences")
+        self.study_metrics_card.field("Pace format", self.pace_unit, height=56)
+        self.study_metrics_card.field("Retention goal", self.retention_target, "Highlight retention below this percentage.", 64)
+        self.study_metrics_card.field("Count rescheduled cards as new", self.include_rescheduled,
+                                      "Count the first answer after a manual reschedule.", 64)
         layout.addWidget(self.study_metrics_card)
-
-        calendar_cards = self._create_calendar_cards()
-        self.calendar_page_content = calendar_cards[0]
-        placement = SettingsCard("Panel placement", "", "Reset")
-        self.placement_card = placement
-        placement.reset_button.clicked.connect(lambda: self._reset_card("panel_placement", "Panel placement"))
-        placement.add_form().addRow(
-            _field_label("Position", "Anki’s deck list remains above other add-on panels."),
-            self.home_screen_position,
-        )
-        layout.addWidget(placement)
-        layout.addWidget(calendar_cards[1])
-        self.dashboard_anchor_tail = QWidget()
-        self.dashboard_anchor_tail.setFixedHeight(0)
-        self.dashboard_anchor_tail.hide()
-        layout.addWidget(self.dashboard_anchor_tail)
+        heatmap = self.staged["heatmap"]
+        self.local_data_card = PreferenceGroup("Study data")
+        self.exclude_reschedules = SettingsSwitch(heatmap["exclude_manual_reschedules"])
+        self.exclude_deleted = SettingsSwitch(heatmap["exclude_deleted_cards"])
+        switches = QWidget()
+        pair = QHBoxLayout(switches)
+        pair.setSpacing(24)
+        pair.setContentsMargins(0, 0, 0, 0)
+        for label, description, control in (
+            ("Exclude manual changes", "Ignore manual reschedule and forget log entries.", self.exclude_reschedules),
+            ("Exclude deleted cards", "Ignore review logs for cards that no longer exist.", self.exclude_deleted),
+        ):
+            row = _field_row(label, control, height=56)
+            row.setToolTip(description)
+            control.setAccessibleDescription(description)
+            pair.addWidget(row, 1)
+        self.local_data_card.add_widget(switches)
+        self._build_deck_filter(heatmap)
+        layout.addWidget(self.local_data_card)
+        self.dashboard_anchors = {"study_metrics": self.study_metrics_card, "local_data": self.local_data_card}
         layout.addStretch()
         self._add_page("dashboard", page)
 
-    def _build_appearance_page(self) -> None:
-        page, layout, form = _page("Appearance", "Customize dashboard colors, text size, and card surfaces.")
-        layout.removeItem(form)
-        layout.addWidget(self.appearance_card)
-        layout.addStretch()
-        self._add_page("appearance", page)
-
-    def _build_calendar_page(self) -> None:
-        page, layout, form = _page("Calendar", "Choose the calendar view, history, and future due markers.")
-        layout.removeItem(form)
-        layout.addWidget(self.calendar_page_content)
-        layout.addStretch()
-        self._add_page("calendar", page)
-
-    def _create_calendar_cards(self) -> tuple[QWidget, SettingsCard]:
-        display_card = SettingsCard("Calendar display", "", "Reset")
-        self.calendar_display_card = display_card
-        if display_card.reset_button is not None:
-            display_card.reset_button.clicked.connect(
-                lambda: self._reset_card("calendar_display", "Calendar view")
-            )
-        form = display_card.add_form()
-        heatmap = self.staged["heatmap"]
-
-        self.collection_updates_notice = QLabel("Changes apply after you save.")
-        self.collection_updates_notice.setObjectName("PageHelp")
-        self.collection_updates_notice.setAccessibleName(
-            "Changes apply after you save"
-        )
-        collection_info = QWidget()
-        collection_info_layout = QHBoxLayout(collection_info)
-        collection_info_layout.setContentsMargins(0, 0, 0, 0)
-        collection_info_layout.addWidget(self.collection_updates_notice)
-        collection_info_layout.addWidget(
-            _info_button(
-                "Recalculation details",
-                "History filters and deck exclusions are recalculated from the collection after saving.",
-            )
-        )
-        collection_info_layout.addStretch()
-        self.calendar_view = SegmentedControl(
-            [("Month", "month"), ("Year", "year")],
-            heatmap["calendar_view"],
-            "Default calendar view",
-        )
-        self.calendar_view.set_option_width(86)
-        self._week_start_touched = False
-        self._legacy_week_start_value = str(heatmap["week_start"])
-        self.week_start = SegmentedControl(
-            [("Sunday", "6"), ("Monday", "0")],
-            self._legacy_week_start_value,
-            "First day of week",
-        )
-        self.week_start.set_option_width(86)
-        self.week_start.connect_changed(self._week_start_changed)
-        _set_accessibility(self.calendar_view, "Default calendar view", "Choose Month or Year view.")
-        _set_accessibility(self.week_start, "First day of week", "Choose the weekday used to start calendar rows.")
-        form.addRow(_field_label("Default view"), self.calendar_view)
-        form.addRow(_field_label("Week starts on"), self.week_start)
-
-        range_card = SettingsCard("Calendar range", "", "Reset")
-        self.calendar_range_card = range_card
-        if range_card.reset_button is not None:
-            range_card.reset_button.clicked.connect(
-                lambda: self._reset_card("calendar_range", "Calendar range")
-            )
-        range_card.add_widget(collection_info)
-        form = range_card.add_form()
-
-        self.history_range = HistoryRangeCombo()
-        for label, value in (
-            ("All history", "all"),
-            ("Last 90 days", "90"),
-            ("Last 180 days", "180"),
-            ("Last 365 days", "365"),
-            ("Custom", "custom"),
-        ):
-            self.history_range.addItem(label, value)
-        initial_history_choice = history_range_choice(
-            heatmap.get("history_days", 0), heatmap.get("ignore_before", "")
-        )
-        self.history_range.setCurrentIndex(
-            max(0, self.history_range.findData(initial_history_choice))
-        )
-        # Retain the attribute used by existing runtime probes while exposing
-        # the approved compact choice instead of a raw day-count spin box.
-        self.history_days = self.history_range
-        self.forecast_days = SuffixNumberField(
-            0,
-            730,
-            int(heatmap["forecast_days"]),
-            "days",
-        )
-        _set_accessibility(
-            self.history_range,
-            "History range",
-            "Choose how much past study history to show.",
-        )
-        _set_accessibility(self.forecast_days, "Future range", "Choose how far ahead due counts are available on hover.")
-        forecast_row, self.show_forecast = _switch_row(
-            "Show future due indicators",
-            "Due counts remain available on hover.",
-            heatmap["show_due_forecast"],
-        )
-        form.addRow(
-            _field_label("History range", "Choose how much past study history to show."),
-            self.history_range,
-        )
-        form.addRow(forecast_row)
-        self.forecast_range_label = _field_label(
-            "Future range",
-            "",
-        )
-        form.addRow(self.forecast_range_label, self.forecast_days)
-
-        data_card = SettingsCard("Deck exclusions and filters", "", "Reset")
-        self.local_data_card = data_card
-        if data_card.reset_button is not None:
-            data_card.reset_button.clicked.connect(
-                lambda: self._reset_card(
-                    "local_data", "Deck exclusions and filters"
-                )
-            )
-        advanced_form = data_card.add_form()
-        self.ignore_before = QDateEdit(); self.ignore_before.setCalendarPopup(True); self.ignore_before.setDisplayFormat("MMMM d, yyyy")
-        parsed_ignore = QDate.fromString(heatmap["ignore_before"], "yyyy-MM-dd")
-        self.ignore_before.setDate(parsed_ignore if parsed_ignore.isValid() else QDate.currentDate())
-        _set_accessibility(self.ignore_before, "History start date", "Reviews before this date are ignored after Save.")
-        self.exclude_reschedules = QCheckBox("Exclude manual changes"); self.exclude_reschedules.setToolTip("Ignore manual reschedule and forget log entries."); self.exclude_reschedules.setChecked(heatmap["exclude_manual_reschedules"])
-        self.exclude_deleted = QCheckBox("Exclude deleted cards"); self.exclude_deleted.setToolTip("Ignore review logs for cards that no longer exist."); self.exclude_deleted.setChecked(heatmap["exclude_deleted_cards"])
-        _set_accessibility(self.exclude_reschedules, "Exclude manual changes", "Ignore manual reschedule and forget log entries after Save.")
-        _set_accessibility(self.exclude_deleted, "Exclude deleted cards", "Ignore review logs for cards that no longer exist after Save.")
-        self.history_start_label = _field_label(
-            "Custom start",
-            "Reviews before this date are ignored after Save.",
-        )
-        form.addRow(self.history_start_label, self.ignore_before)
-        self.history_start_label.setToolTip("A custom start date also filters historical dashboard metrics after saving.")
-        advanced_form.addRow(_field_label("Manual changes", "Filters manual reschedule and forget log entries."), self.exclude_reschedules)
-        advanced_form.addRow(_field_label("Deleted cards", "Filters logs whose cards no longer exist."), self.exclude_deleted)
-
-        self.deck_search = QLineEdit(); self.deck_search.setPlaceholderText("Filter decks…")
-        _set_accessibility(self.deck_search, "Filter decks", "Filter by full deck path without changing exclusions.")
+    def _build_deck_filter(self, heatmap: Mapping[str, Any]) -> None:
+        self.deck_search = _search_field("Find a deck to exclude", "Filter decks")
+        self.deck_search.setMaximumWidth(244)
+        self.deck_search.setAccessibleDescription("Filter by full deck path without changing exclusions.")
+        self.deck_toggle = QPushButton("Browse decks")
+        self.deck_toggle.setCheckable(True)
+        self.deck_toggle.setAutoDefault(False)
+        self.deck_toggle.setMinimumWidth(117)
+        self.deck_count = _row_label("", "FieldHelp")
+        self.deck_count.setWordWrap(False)
+        search = QWidget()
+        search.setMinimumHeight(68)
+        bar = QHBoxLayout(search)
+        bar.setContentsMargins(0, 0, 0, 0)
+        bar.setSpacing(12)
+        bar.addWidget(_row_label("Excluded decks"))
+        bar.addWidget(self.deck_count)
+        bar.addStretch(1)
+        bar.addWidget(self.deck_search, 5)
+        bar.addWidget(self.deck_toggle)
+        self.local_data_card.add_widget(search)
         self.deck_tree = QTreeWidget()
         self.deck_tree.setObjectName("ManagerTree")
         self.deck_tree.setHeaderLabels(["Deck"])
         self.deck_tree.setHeaderHidden(True)
         self.deck_tree.setRootIsDecorated(True)
         self.deck_tree.setUniformRowHeights(True)
-        self.deck_tree.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.deck_tree.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.deck_tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.deck_tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.deck_tree.setAccessibleName("Deck exclusions")
@@ -4418,268 +3995,364 @@ class SettingsDialog(QDialog):
             "Remove every saved exclusion whose deck is unavailable in this collection.",
         )
         self.deck_actions.add_widget(exclude_shown); self.deck_actions.add_widget(include_shown); self.deck_actions.add_widget(self.remove_unavailable_decks); self.deck_actions.add_stretch()
-        deck_wrap = QWidget(); deck_layout = QVBoxLayout(deck_wrap); deck_layout.setContentsMargins(0, 0, 0, 0); deck_layout.addWidget(self.deck_search); deck_layout.addWidget(self.deck_exclusion_summary); deck_layout.addWidget(self.deck_tree); deck_layout.addWidget(self.deck_actions)
+        self.deck_panel = QWidget()
+        deck_layout = QVBoxLayout(self.deck_panel)
+        deck_layout.setContentsMargins(0, 4, 0, 16)
+        deck_layout.setSpacing(10)
+        deck_layout.addWidget(self.deck_exclusion_summary)
+        deck_layout.addWidget(self.deck_tree)
+        deck_layout.addWidget(self.deck_actions)
+        self.local_data_card.add_widget(self.deck_panel, divider=False)
+        self.deck_panel.hide()
+        self.deck_toggle.toggled.connect(self._toggle_decks)
         self.deck_search.textChanged.connect(self._filter_decks)
         self.deck_tree.itemChanged.connect(self._deck_item_changed)
         self.deck_tree.itemExpanded.connect(lambda *_args: self._fit_deck_tree())
         self.deck_tree.itemCollapsed.connect(lambda *_args: self._fit_deck_tree())
         self._update_deck_exclusion_summary()
-        advanced_form.addRow(
-            _field_label("Excluded decks", "A checked parent excludes its descendants across dashboard study data; full deck paths are retained."),
-            deck_wrap,
+
+    def _toggle_decks(self, visible: bool) -> None:
+        self.deck_toggle.setText("Hide decks" if visible else "Browse decks")
+        self.deck_panel.setVisible(visible)
+        if visible:
+            self._fit_deck_tree()
+            scroll = self.stack.widget(self.page_indices["dashboard"])
+            QTimer.singleShot(0, lambda: scroll.ensureWidgetVisible(self.deck_tree, 0, 16))
+
+    def _build_appearance_page(self) -> None:
+        page, layout = _page("Appearance", "Customize the dashboard. This window always follows Anki’s theme.")
+        appearance = self.staged["appearance"]
+        self.preset = ChoiceCardGroup([(name, name) for name in PRESETS], appearance["preset"], "Dashboard theme")
+        self.heatmap_preset = ChoiceCardGroup([], "", "Calendar colors", palette_cards=True)
+        self.mode = SegmentedControl(
+            [("Follow Anki", "auto"), ("Light", "light"), ("Dark", "dark")],
+            appearance["mode"], "Dashboard color mode",
+        )
+        self.mode.setFixedWidth(247)
+        self.mode.layout().setStretch(0, 3)
+        self.mode.layout().setStretch(1, 2)
+        self.mode.layout().setStretch(2, 2)
+        self._refresh_heatmap_preset_options()
+        self.heatmap_preset.currentIndexChanged.connect(self._heatmap_preset_changed)
+        self.preset.currentIndexChanged.connect(self._dashboard_theme_changed)
+        self.mode.connect_changed(self._refresh_heatmap_palette_preview)
+        self.mode.connect_changed(self._update_color_swatch)
+        layout.addWidget(_titled("Dashboard theme", self.preset))
+        layout.addWidget(_titled("Calendar colors", self.heatmap_preset))
+        self.appearance_card = PreferenceGroup("Display")
+        self.appearance_card.field("Color mode", self.mode, height=54)
+        for name, label, lower, upper, suffix in (
+            ("text_scale", "Text size", 90, 150, "%"),
+            ("opacity", "Card opacity", 94, 100, "%"),
+            ("blur", "Background blur", 0, 16, " px"),
+        ):
+            field, slider, spin = _paired_slider(lower, upper, appearance[name], suffix, editable=True)
+            setattr(self, name + "_slider", slider)
+            setattr(self, name, spin)
+            _set_accessibility(slider, label + " slider")
+            _set_accessibility(spin, label + " value")
+            glass = name != "text_scale"
+            self.appearance_card.field(label, field, "Sapphire Glass only" if glass else "", 60 if glass else 54)
+        self._update_glass_controls()
+        layout.addWidget(self.appearance_card)
+        layout.addStretch()
+        self._add_page("appearance", page)
+
+    def _build_calendar_page(self) -> None:
+        page, layout = _page("Calendar", "Set your starting view and how far the calendar looks ahead.")
+        heatmap = self.staged["heatmap"]
+        self.calendar_display_card = PreferenceGroup("Calendar layout")
+        self.calendar_view = SegmentedControl(
+            [("Month", "month"), ("Year", "year")], heatmap["calendar_view"], "Default calendar view"
+        )
+        self._week_start_touched = False
+        self._legacy_week_start_value = str(heatmap["week_start"])
+        options = [("Sunday", "6"), ("Monday", "0")]
+        if self._legacy_week_start_value not in {"0", "6"}:
+            day = int(self._legacy_week_start_value)
+            options.append((QDate(2026, 12, 7).addDays(day).toString("dddd"), str(day)))
+        self.week_start = SegmentedControl(options, self._legacy_week_start_value, "First day of week")
+        self.week_start.connect_changed(self._week_start_changed)
+        self.calendar_view.setFixedWidth(168)
+        self.week_start.setFixedWidth(168 if len(options) == 2 else 292)
+        self.calendar_display_card.field("Default view", self.calendar_view)
+        self.calendar_display_card.field("Week starts on", self.week_start)
+        layout.addWidget(self.calendar_display_card)
+        self.calendar_range_card = PreferenceGroup("Date range")
+        self.history_range = HistoryRangeCombo()
+        self.history_range.setFixedWidth(202)
+        for label, value in (("All history", "all"), ("Last 90 days", "90"), ("Last 180 days", "180"),
+                             ("Last 365 days", "365"), ("Custom start date", "custom")):
+            self.history_range.addItem(label, value)
+        initial = history_range_choice(heatmap["history_days"], heatmap["ignore_before"])
+        self.history_range.set_choice(initial)
+        self.calendar_range_card.field("Study history", self.history_range, "Choose how much history the calendar shows.", 66)
+        self.ignore_before = QDateEdit()
+        self.ignore_before.setCalendarPopup(True)
+        self.ignore_before.setDisplayFormat("MMMM d, yyyy")
+        self.ignore_before.setFixedWidth(202)
+        parsed = QDate.fromString(heatmap["ignore_before"], "yyyy-MM-dd")
+        self.ignore_before.setDate(parsed if parsed.isValid() else QDate.currentDate())
+        self.history_start_label = self.calendar_range_card.field(
+            "Custom start", self.ignore_before, "Also limits the historical statistics after saving."
         )
         self.history_range.currentIndexChanged.connect(self._update_history_range_visibility)
         self._update_history_range_visibility()
-        calendar_content = QWidget()
-        calendar_content.setMinimumWidth(0)
-        calendar_content.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Preferred,
+        self.forecast_days = SuffixNumberField(0, 730, int(heatmap["forecast_days"]), "days")
+        self.forecast_range_label = self.calendar_range_card.field(
+            "Future reviews", self.forecast_days, "How far ahead to show due counts. Set to 0 to turn off.", 66
         )
-        calendar_content_layout = QGridLayout(calendar_content)
-        calendar_content_layout.setContentsMargins(0, 0, 0, 0)
-        calendar_content_layout.setHorizontalSpacing(16)
-        calendar_content_layout.setVerticalSpacing(16)
-        self.calendar_cards_grid = calendar_content_layout
-        self.calendar_cards = (display_card, range_card)
-        return calendar_content, data_card
+        self.show_forecast = SettingsSwitch(heatmap["show_due_forecast"])
+        self.indicator_row = self.calendar_range_card.field(
+            "Show future due indicators", self.show_forecast,
+            "Hover over a date to see its due count even when indicators are hidden.", 66
+        )
+        layout.addWidget(self.calendar_range_card)
+        self.calendar_preview = CalendarSample(self)
+        self.week_start.connect_changed(lambda *_: self.calendar_preview.update())
+        self.forecast_days.connect_changed(lambda *_: self.calendar_preview.update())
+        self.show_forecast.toggled.connect(lambda *_: self.calendar_preview.update())
+        layout.addWidget(self.calendar_preview)
+        layout.addStretch()
+        self._add_page("calendar", page)
 
     def _build_events_page(self) -> None:
-        page, layout, form = _page(
-            "Events",
-            "Add, edit, and archive calendar events.",
-        )
-        layout.removeItem(form)
-        self.event_date_context = QLabel("")
-        self.event_date_context.setTextFormat(Qt.TextFormat.PlainText)
-        self.event_date_context.setObjectName("PageHelp")
-        self.event_date_context.setAccessibleName("Selected calendar date")
-        self.event_date_context.hide()
-        self.event_surface = SettingsCard()
-        self.event_surface.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Maximum,
-        )
-        self.event_surface.add_widget(self.event_date_context)
-        self.event_tabs = SettingsTabPanel()
-        _set_accessibility(self.event_tabs, "Active and archived events", "Switch between active and archived local events.")
-        self.active_events = self._event_tree("Active calendar events")
-        self.archived_events = self._event_tree("Archived calendar events")
-        self.event_tabs.addTab(self.active_events, "Active (0)")
-        self.event_tabs.addTab(self.archived_events, "Archived (0)")
-
-        self.event_search = QLineEdit(); self.event_search.setPlaceholderText("Search events")
-        _set_accessibility(self.event_search, "Search events", "Search by event name or date.")
-        self.event_search_clear = self.event_search.addAction(
-            _settings_vector_icon("clear"),
-            QLineEdit.ActionPosition.TrailingPosition,
-        )
-        # The trailing control is intentionally icon-only. Keep its spoken
-        # label on the actual tool button so QAction text cannot be measured as
-        # a clipped visual label.
-        self.event_search_clear.setText("")
-        self.event_search_clear.setToolTip("Clear event search")
-        self.event_search_clear.triggered.connect(self.event_search.clear)
-        self.event_search_clear.setVisible(False)
-        for clear_button in self.event_search.findChildren(QToolButton):
-            if clear_button.defaultAction() is self.event_search_clear:
-                clear_button.setAccessibleName("Clear event search")
-                clear_button.setAccessibleDescription(
-                    "Clear the current event search."
-                )
-                break
-        search_control = self.event_search
-        search_control.setMinimumWidth(220)
+        page, layout = _page("Events", "Keep important dates on your study calendar.")
+        self.event_tabs = _view_tabs("Calendar events", "Active", "Archived")
+        self.event_search = _search_field("Search events", "Search events by name or date")
+        self.event_search.setMinimumWidth(180)
+        self.event_search.setMaximumWidth(252)
         self.event_sort = _combo(
-            [
-                ("Soonest first", "ascending"),
-                ("Latest first", "descending"),
-                ("Name", "name"),
-            ],
+            [("Soonest first", "ascending"), ("Latest first", "descending"), ("Name", "name")],
             self.staged["events"].get("sort", "ascending"),
         )
+        self.event_sort.setMinimumWidth(148)
         self.event_sort.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.event_sort.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.event_sort.setMaximumWidth(160)
-        _set_accessibility(self.event_sort, "Event sort order", "Sort active and archived events by date or name.")
-        self.event_toolbar_add = QPushButton("Add event")
-        self.event_toolbar_add.setObjectName("PrimaryButton")
-        self.event_toolbar_add.setMinimumWidth(96)
-        self.event_toolbar_add.setMaximumWidth(112)
-        self.event_toolbar_add.setSizePolicy(
-            QSizePolicy.Policy.Maximum,
-            QSizePolicy.Policy.Fixed,
-        )
-        self.event_toolbar_add.clicked.connect(self._add_event)
-        _set_accessibility(
-            self.event_toolbar_add,
-            "Add event",
-            "Open the local event editor.",
-        )
-        self.event_toolbar_fields = [
-            _stacked_field("Search", "", search_control),
-            _stacked_field("Sort by", "", self.event_sort),
-            self.event_toolbar_add,
-        ]
+        _set_accessibility(self.event_sort, "Event order", "Sort events by date or name.")
+
+        def add_button() -> QPushButton:
+            button = QPushButton("Add event")
+            button.setObjectName("PrimaryButton")
+            button.setMinimumWidth(112)
+            _button_icon(button, "add", "highlight_text")
+            button.clicked.connect(self._add_event)
+            return button
+
+        self.event_toolbar_add = add_button()
         self.event_toolbar_wrap = QWidget()
         self.event_toolbar_grid = QGridLayout(self.event_toolbar_wrap)
         self.event_toolbar_grid.setContentsMargins(0, 0, 0, 0)
         self.event_toolbar_grid.setHorizontalSpacing(12)
         self.event_toolbar_grid.setVerticalSpacing(8)
         self._reflow_event_toolbar()
-        self.event_surface.add_widget(self.event_toolbar_wrap)
-        self.event_result_summary = QLabel("")
-        self.event_result_summary.setObjectName("PageHelp")
-        self.event_surface.add_widget(self.event_result_summary)
-        self.event_tabs.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Maximum,
-        )
-        self.event_surface.add_widget(self.event_tabs, 1)
+        layout.addWidget(self.event_toolbar_wrap)
+
+        self.event_date_context = _row_label("", "PageHelp")
+        self.event_date_context.setAccessibleName("Selected calendar date")
+        self.event_date_context.hide()
+        layout.addWidget(self.event_date_context)
+        self.event_surface = SettingsCard()
+        self.event_surface.outer.setContentsMargins(20, 18, 20, 12)
+        self.event_surface.outer.setSpacing(6)
+        self.event_summary = QWidget()
+        summary = QHBoxLayout(self.event_summary)
+        summary.setContentsMargins(0, 0, 0, 8)
+        self.event_period = _row_label("", "PeriodLabel")
+        self.event_result_summary = _row_label("", "PageHelp")
+        summary.addWidget(self.event_period, 1)
+        summary.addWidget(self.event_result_summary)
+        self.event_surface.add_widget(self.event_summary)
+        self.event_rule = _rule()
+        self.event_surface.add_widget(self.event_rule)
+        self.active_events = self._event_tree("Active calendar events")
+        self.archived_events = self._event_tree("Archived calendar events")
+        for tree in (self.active_events, self.archived_events):
+            self.event_surface.add_widget(tree)
         self.event_empty_state = QWidget()
-        self.event_empty_state.setObjectName("EmptyState")
-        self.event_empty_state.setMinimumHeight(180)
-        self.event_empty_state.setSizePolicy(
-            QSizePolicy.Policy.Preferred,
-            QSizePolicy.Policy.Minimum,
-        )
-        self.event_empty_state.setMaximumWidth(360)
+        self.event_empty_state.setMinimumHeight(378)
         empty_layout = QVBoxLayout(self.event_empty_state)
-        empty_layout.setContentsMargins(24, 20, 24, 20)
-        empty_layout.setSpacing(8)
-        empty_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.event_empty_icon = QLabel("")
-        self.event_empty_icon.setPixmap(_settings_vector_icon("calendar", 32).pixmap(32, 32))
-        self.event_empty_icon.setFixedSize(40, 40)
-        self.event_empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.event_empty_icon.setAccessibleName("Calendar events")
-        self.event_empty_title = QLabel("No events yet")
-        self.event_empty_title.setObjectName("EmptyStateTitle")
-        self.event_empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.event_empty_copy = QLabel(
-            "Add an event to show it on the calendar."
-        )
-        self.event_empty_copy.setObjectName("EmptyStateCopy")
-        self.event_empty_copy.setWordWrap(True)
-        self.event_empty_copy.setSizePolicy(
-            QSizePolicy.Policy.Preferred,
-            QSizePolicy.Policy.Minimum,
-        )
-        self.event_empty_copy.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.event_empty_copy.setMaximumWidth(360)
-        empty_layout.addWidget(self.event_empty_icon, 0, Qt.AlignmentFlag.AlignCenter)
-        empty_layout.addWidget(self.event_empty_title, 0, Qt.AlignmentFlag.AlignCenter)
-        empty_layout.addWidget(self.event_empty_copy, 0, Qt.AlignmentFlag.AlignCenter)
-        self.event_empty_add = QPushButton("Add event")
-        self.event_empty_add.setObjectName("PrimaryButton")
-        self.event_empty_add.clicked.connect(self._add_event)
-        _set_accessibility(
-            self.event_empty_add,
-            "Add event",
-            "Open the local event editor.",
-        )
-        empty_layout.addWidget(self.event_empty_add, 0, Qt.AlignmentFlag.AlignCenter)
+        empty_layout.setContentsMargins(10, 14, 10, 20)
+        empty_layout.setSpacing(0)
+        empty_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        empty_layout.addWidget(EventMonthSample(), 0, Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addSpacing(20)
+        self.event_empty_title = _row_label("No upcoming events", "EmptyStateTitle")
+        self.event_empty_copy = _row_label("Add a date to mark it on your study calendar.", "PageHelp")
+        for label in (self.event_empty_title, self.event_empty_copy):
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty_layout.addWidget(label)
+            empty_layout.addSpacing(8)
+        empty_layout.addSpacing(12)
+        self.event_empty_add = add_button()
         self.event_empty_clear = QPushButton("Clear search")
-        self.event_empty_clear.setObjectName("LinkButton")
         self.event_empty_clear.clicked.connect(self.event_search.clear)
-        self.event_empty_clear.hide()
-        empty_layout.addWidget(self.event_empty_clear, 0, Qt.AlignmentFlag.AlignCenter)
-        self.event_empty_state.hide()
-        self.event_surface.add_widget(self.event_empty_state, 0)
-        self.event_action_feedback = QLabel("")
-        self.event_action_feedback.setTextFormat(Qt.TextFormat.PlainText)
-        self.event_action_feedback.setObjectName("PageHelp")
+        for button in (self.event_empty_add, self.event_empty_clear):
+            empty_layout.addWidget(button, 0, Qt.AlignmentFlag.AlignCenter)
+        self.event_surface.add_widget(self.event_empty_state)
+        layout.addWidget(self.event_surface)
+
+        self.event_action_feedback = _row_label("", "PageHelp")
         self.event_action_feedback.setAccessibleName("Event action confirmation")
         self.event_action_feedback.setProperty("hdoLiveRegion", "polite")
-        self.event_action_feedback.setWordWrap(True)
-        self.event_surface.add_widget(self.event_action_feedback)
-        layout.addWidget(self.event_surface)
-        self.event_search.textChanged.connect(self._refresh_event_lists)
-        self.event_search.textChanged.connect(
-            lambda value: self.event_search_clear.setVisible(bool(value.strip()))
-        )
+        self.event_action_feedback.hide()
+        layout.addWidget(self.event_action_feedback)
+        privacy = QHBoxLayout()
+        privacy.setSpacing(8)
+        icon = QLabel()
+        icon.setPixmap(_asset_icon("shield", 16, _palette_tokens()["secondary"]).pixmap(16, 16))
+        privacy.addWidget(icon)
+        privacy.addWidget(_row_label("Events are saved in Anki on this device.", "PageHelp"), 1)
+        layout.addLayout(privacy)
+        self.event_search.textChanged.connect(self._filter_event_lists)
         self.event_sort.currentIndexChanged.connect(self._refresh_event_lists)
-        self.event_tabs.tabBar().currentChanged.connect(self._update_event_actions)
+        self.event_tabs.currentChanged.connect(self._update_event_actions)
         self._add_page("events", page)
 
     def _event_tree(self, accessible_name: str) -> QTreeWidget:
         tree = QTreeWidget()
-        tree.setObjectName("ManagerTree")
+        tree.setObjectName("EventTree")
         tree.setAccessibleName(accessible_name)
-        tree.setHeaderLabels(["Event"])
+        tree.setColumnCount(1)
         tree.setHeaderHidden(True)
         tree.setRootIsDecorated(False)
-        # Qt can paint native alternate-base stripes through an otherwise empty
-        # tree, especially when the staged dashboard theme differs from Anki's
-        # current mode. A solid viewport keeps the empty state calm and avoids
-        # implying phantom rows; real rows retain explicit separators above.
-        tree.setAlternatingRowColors(False)
         tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         tree.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        tree.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        tree.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         _install_settings_row_delegate(tree)
         tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        # ManagerTree QSS adds a 1 px frame and 3 px padding on every edge.
-        # Include that chrome so the 54 px row itself is never clipped.
-        tree.setMinimumHeight(54 + 8)
-        tree.setMaximumHeight((5 * 54) + 8)
+        tree.itemActivated.connect(self._event_row_clicked)
         tree.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         return tree
 
     def _fit_event_tree(self, tree: QTreeWidget) -> None:
-        visible_rows = min(5, max(1, tree.topLevelItemCount()))
-        row_widget = (
-            tree.itemWidget(tree.topLevelItem(0), 0)
-            if tree.topLevelItemCount()
-            else None
-        )
-        target = (visible_rows * _event_row_target_height(tree, row_widget)) + 8
-        tree.setMinimumHeight(target)
-        tree.setMaximumHeight(target)
-        tree.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-
-    def _event_selection_changed(self) -> None:
-        for tree in (self.active_events, self.archived_events):
-            tree.viewport().update()
+        count = int(tree.property("matchingRows") or 0)
+        if not count or not tree.topLevelItemCount():
+            return
+        row_widget = tree.itemWidget(tree.topLevelItem(0), 0)
+        tree.setFixedHeight(min(5, count) * _event_row_target_height(tree, row_widget) + 4)
 
     def _event_row_clicked(self, item: QTreeWidgetItem, _column: int) -> None:
-        tree = self.sender()
-        if isinstance(tree, QTreeWidget):
-            tree.setCurrentItem(item)
-        self._edit_event()
-        if isinstance(tree, QTreeWidget):
-            tree.clearSelection()
+        if self.sender() is self.active_events:
+            self.active_events.setCurrentItem(item)
+            self._edit_event()
 
     def _build_bible_page(self) -> None:
-        page, layout, root_form = _page(
-            "Bible verse",
-            "Customize the verse card and choose how verses rotate.",
+        page, layout = _page(
+            "Bible verse", "Manage your reading library and how verses appear on the dashboard."
         )
-        layout.removeItem(root_form)
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(10)
+        self.bible_view_tabs = _view_tabs("Bible verse views", "Library", "Display && rotation")
+        self.bible_view_tabs.setMinimumWidth(240)
+        toolbar.addWidget(self.bible_view_tabs)
+        toolbar.addStretch()
+        self.quote_import = QPushButton("Import")
+        self.quote_import.setToolTip("Import verses from a JSON file. Duplicates are skipped. Limit 500 verses.")
+        self.quote_import.clicked.connect(self._import_quotes)
+        _button_icon(self.quote_import, "download", "text")
+        self.quote_add = QPushButton("Add verse")
+        self.quote_add.setObjectName("PrimaryButton")
+        self.quote_add.clicked.connect(self._add_quote)
+        _button_icon(self.quote_add, "add", "highlight_text")
+        toolbar.addWidget(self.quote_import)
+        toolbar.addWidget(self.quote_add)
+        layout.addLayout(toolbar)
+        self.bible_library = QWidget()
+        library = QVBoxLayout(self.bible_library)
+        library.setContentsMargins(0, 0, 0, 0)
+        library.setSpacing(18)
+        search = QHBoxLayout()
+        self.quote_search = _search_field("Search by verse or reference", "Search verse library")
+        self.quote_search.setMaximumWidth(370)
+        search.addWidget(self.quote_search, 1)
+        self.quote_count = _row_label("", "PageHelp")
+        self.quote_count.setWordWrap(False)
+        search.addWidget(self.quote_count, 0, Qt.AlignmentFlag.AlignRight)
+        library.addLayout(search)
+
+        library_card = SettingsCard()
+        library_card.outer.setContentsMargins(5, 6, 5, 8)
+        library_card.outer.setSpacing(5)
+        self.quote_model = VerseLibraryModel(self)
+        self.quote_list = VerseLibraryView()
+        self.quote_list.setModel(self.quote_model)
+        self.quote_list.set_menu_callback(self._open_quote_menu_for_model)
+        self.quote_list.activated.connect(lambda *_: self._edit_quote())
+        _set_accessibility(self.quote_list, "Verse library", "Choose a verse to preview it. Use the row menu to edit, duplicate or delete.")
+        library_card.add_widget(self.quote_list)
+        self.no_quotes = _row_label("No verses found. Try a different word or reference.", "PageHelp")
+        self.no_quotes.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.no_quotes.setMinimumHeight(125)
+        self.no_quotes.hide()
+        library_card.add_widget(self.no_quotes)
+        library_card.add_widget(_rule())
+        actions = QHBoxLayout()
+        actions.setContentsMargins(13, 0, 10, 0)
+        actions.setSpacing(10)
+        self.rotation_link = QPushButton("Daily rotation")
+        self.rotation_link.setObjectName("LinkButton")
+        self.rotation_link.clicked.connect(lambda: self._set_bible_view("display"))
+        _button_icon(self.rotation_link, "refresh", "secondary", 14)
+        actions.addWidget(self.rotation_link)
+        actions.addStretch()
+        self.quote_use_current = QPushButton("Use this verse")
+        self.quote_use_current.setObjectName("PrimaryButton")
+        self.quote_use_current.clicked.connect(self._stage_selected_manual_quote)
+        _set_accessibility(self.quote_use_current, "Use selected verse as current",
+                           "Use this verse for manual rotation after saving.")
+        self.quote_edit = QPushButton("Edit verse")
+        _button_icon(self.quote_edit, "edit", "text")
+        self.quote_edit.clicked.connect(self._edit_quote)
+        actions.addWidget(self.quote_use_current)
+        actions.addWidget(self.quote_edit)
+        self.quote_more = _icon_button("ellipsis", "More verse actions")
+        self.quote_more.clicked.connect(self._show_quote_actions)
+        actions.addWidget(self.quote_more)
+        library_card.outer.addLayout(actions)
+        library.addWidget(library_card)
+        feedback = QHBoxLayout()
+        self.quote_current_feedback = _row_label("", "PageHelp")
+        self.quote_current_feedback.setAccessibleName("Current verse selection status")
+        feedback.addWidget(self.quote_current_feedback, 1)
+        self.quote_export_error = QPushButton("Copy error")
+        self.quote_export_error.setObjectName("LinkButton")
+        _button_icon(self.quote_export_error, "copy")
+        self.quote_export_error.clicked.connect(self._copy_export_error)
+        self.quote_export_error.hide()
+        feedback.addWidget(self.quote_export_error)
+        library.addLayout(feedback)
+        layout.addWidget(self.bible_library)
+        self.bible_appearance_preview = BibleAppearancePreview()
+        layout.addWidget(_titled("Dashboard preview", self.bible_appearance_preview))
+        self._build_verse_format(layout)
+        self.bible_view_tabs.currentChanged.connect(self._show_bible_view)
+        self._add_page("bible_verse", page)
+        self._show_bible_view(0)
+
+    def _build_verse_format(self, layout: QVBoxLayout) -> None:
         bible = self.staged["bible"]
-        display_card = SettingsCard(
-            "Verse appearance",
-            "",
-            "Reset",
-        )
-        self.bible_display_card = display_card
-        if display_card.reset_button is not None:
-            display_card.reset_button.clicked.connect(
-                lambda: self._reset_card("bible_appearance", "Verse appearance")
-            )
-        self.font_family = QFontComboBox(); self.font_family.setCurrentFont(self.font_family.currentFont())
+        self.bible_display_card = PreferenceGroup("Verse appearance")
+        self.font_family = QFontComboBox()
+        self.font_family.setFixedWidth(202)
         self._unavailable_font_label = ""
         family_name = str(bible["font_family"]).split(",", 1)[0].strip().strip('"\'')
         self._select_saved_font_family(family_name)
-        self.font_size = VerseSizeSpinBox(
-            int(str(bible["font_size"]).replace("px", "")),
+        self.font_size = SuffixNumberField(8, 96, int(str(bible["font_size"]).replace("px", "")), " px")
+        self.theme_color = SegmentedControl(
+            [("Theme", "theme"), ("Custom", "custom")],
+            "theme" if bible["theme_aware_color"] else "custom", "Verse text color",
         )
+        self.theme_color.setFixedWidth(168)
+        _set_accessibility(self.font_family, "Verse font family", "Choose a typeface for the verse card.")
+        _set_accessibility(self.font_size, "Verse font size", "Choose a size from 8 to 96 pixels.")
+        self.bible_display_card.field("Typeface", self.font_family, height=54)
+        self.bible_display_card.field("Text size", self.font_size, height=54)
+        self.bible_display_card.field("Text color", self.theme_color, height=54)
         self.font_color_value = bible["font_color"]
         self.font_color = QLineEdit(self.font_color_value.upper())
         self.font_color.setMaxLength(7)
-        self.font_color.setMinimumWidth(140)
-        self.font_color.setMaximumWidth(180)
+        self.font_color.setFixedWidth(118)
         self.font_color.setPlaceholderText(DEFAULT_CUSTOM_BIBLE_COLOR)
         self.font_color.textChanged.connect(self._font_color_text_changed)
         self.font_color.editingFinished.connect(self._font_color_edited)
@@ -4687,281 +4360,98 @@ class SettingsDialog(QDialog):
         self.font_color_swatch.setFixedSize(36, 36)
         self.font_color_swatch.clicked.connect(self._choose_font_color)
         self.font_color_swatch.setAccessibleName("Choose custom verse color")
+        self.font_color.setAccessibleName("Custom verse color hex value")
         color_row = QWidget()
         color_layout = QHBoxLayout(color_row)
         color_layout.setContentsMargins(0, 0, 0, 0)
-        color_layout.addWidget(self.font_color, 1)
         color_layout.addWidget(self.font_color_swatch)
-        color_layout.addStretch()
-        self.theme_color = SegmentedControl(
-            [("Theme", "theme"), ("Custom", "custom")],
-            "theme" if bible["theme_aware_color"] else "custom",
-            "Verse text color source",
+        color_layout.addWidget(self.font_color)
+        self.custom_color_container = self.bible_display_card.field(
+            "Custom color", color_row, f"Enter a six-digit hex color, such as {DEFAULT_CUSTOM_BIBLE_COLOR}."
         )
-        self.theme_color.set_option_width(104)
-        self.rotation = SegmentedControl(
-            [
-                ("Daily", "daily"),
-                ("On refresh", "every render"),
-                ("Manual", "manual"),
-            ],
-            bible["rotation_mode"],
-            "Verse rotation",
-        )
-        self.rotation.set_option_width(92)
-        _set_accessibility(self.font_family, "Verse font family", "Choose the font used only by the verse card.")
-        _set_accessibility(self.font_size, "Verse font size", "Choose a verse-card size from 8 to 96 pixels.")
-        _set_accessibility(self.font_color, "Custom verse color hex value", "Enter a six-digit hexadecimal color when theme-aware text color is off.")
-        _set_accessibility(self.font_color_swatch, "Choose custom verse color", "Open the color chooser when theme-aware text color is off.")
-        _set_accessibility(
-            self.rotation,
-            "Verse rotation",
-            "Choose daily, every dashboard refresh, or manual rotation. Selecting a library row does not rotate it.",
-        )
-        if not self._unavailable_font_label:
-            self.font_family.setToolTip("Applies only to verse body and reference text.")
-        self.font_size.setToolTip("The verse card remains responsive at larger values.")
-        self.bible_display_fields = [
-            _stacked_field("Font", "", self.font_family),
-            _stacked_field("Size", "", self.font_size),
-        ]
-        self.bible_display_grid = QGridLayout()
-        self.bible_display_grid.setContentsMargins(0, 0, 0, 0)
-        self.bible_display_grid.setHorizontalSpacing(14)
-        self.bible_display_grid.setVerticalSpacing(10)
-        self.bible_controls = QWidget()
-        bible_controls_layout = QVBoxLayout(self.bible_controls)
-        bible_controls_layout.setContentsMargins(0, 0, 0, 0)
-        bible_controls_layout.setSpacing(10)
-        bible_controls_layout.addLayout(self.bible_display_grid)
-        bible_controls_layout.addWidget(
-            _stacked_field(
-                "Text color",
-                "",
-                self.theme_color,
-            )
-        )
-        self.custom_color_container = _stacked_field(
-            "Custom color",
-            "Enter #RRGGBB. Low contrast is warned about rather than changed.",
-            color_row,
-        )
-        self.font_color_warning = QLabel("")
-        self.font_color_warning.setObjectName("WarningText")
-        self.font_color_warning.setWordWrap(True)
+        self.font_color_warning = _row_label("", "WarningText")
         self.font_color_warning.setAccessibleName("Custom verse color contrast")
-        custom_layout = self.custom_color_container.layout()
-        if custom_layout is not None:
-            custom_layout.addWidget(self.font_color_warning)
-        bible_controls_layout.addWidget(self.custom_color_container)
-        self.bible_appearance_preview = BibleAppearancePreview()
-        bible_controls_layout.addWidget(self.bible_appearance_preview)
-        display_card.add_widget(self.bible_controls)
-        self._reflow_compact_grids()
+        self.bible_display_card.add_widget(self.font_color_warning, divider=False)
+        layout.addWidget(self.bible_display_card)
 
-        rotation_card = SettingsCard(
-            "Rotation",
-            "Choose when a new verse is selected.",
-            "Reset",
+        self.rotation = SegmentedControl(
+            [("Daily", "daily"), ("On refresh", "every render"), ("Manual", "manual")],
+            bible["rotation_mode"], "Verse rotation",
         )
-        self.bible_rotation_card = rotation_card
-        if rotation_card.reset_button is not None:
-            rotation_card.reset_button.clicked.connect(
-                lambda: self._reset_card("bible_rotation", "Verse rotation")
-            )
-        rotation_card.add_widget(self.rotation)
-        self.rotation_help = QLabel("")
-        self.rotation_help.setObjectName("FieldHelp")
-        self.rotation_help.setWordWrap(True)
-        rotation_card.add_widget(self.rotation_help)
+        self.rotation.setFixedWidth(270)
+        self.bible_rotation_card = PreferenceGroup()
+        row = self.bible_rotation_card.field("Rotation", self.rotation, "Choose a new verse each day.", 62)
+        self.rotation_help = row.help_label
         self.rotation.connect_changed(self._update_rotation_help)
         self._update_rotation_help()
         self._update_color_swatch()
+        layout.addWidget(self.bible_rotation_card)
 
-        self.bible_top_wrap = QWidget()
-        self.bible_top_wrap.setMinimumWidth(0)
-        self.bible_top_wrap.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Preferred,
-        )
-        self.bible_top_grid = QGridLayout(self.bible_top_wrap)
-        self.bible_top_grid.setContentsMargins(0, 0, 0, 0)
-        self.bible_top_grid.setHorizontalSpacing(16)
-        self.bible_top_grid.setVerticalSpacing(16)
-
-        library_card = SettingsCard(
-            "Verse library",
-            "Search, add, edit, and select verses.",
-        )
-        self.quote_search = QLineEdit(); self.quote_search.setPlaceholderText("Search verses")
-        _set_accessibility(self.quote_search, "Search verse library", "Filter verses by their displayed text or reference.")
-        self.quote_search_clear = _icon_button("clear", "Clear verse search")
-        self.quote_search_clear.clicked.connect(self.quote_search.clear)
-        self.quote_search_clear.hide()
-        quote_search_control = QWidget()
-        quote_search_control_layout = QHBoxLayout(quote_search_control)
-        quote_search_control_layout.setContentsMargins(0, 0, 0, 0)
-        quote_search_control_layout.setSpacing(4)
-        quote_search_control_layout.addWidget(self.quote_search, 1)
-        quote_search_control_layout.addWidget(self.quote_search_clear)
-        self.quote_count = QLabel(); self.quote_count.setObjectName("PageHelp")
-        self.quote_add = QPushButton("Add verse")
-        self.quote_add.setObjectName("PrimaryButton")
-        self.quote_add.clicked.connect(self._add_quote)
-        _set_accessibility(self.quote_add, "Add verse", "Add a verse to the library.")
-        self.quote_toolbar_wrap = QWidget()
-        self.quote_toolbar_grid = QGridLayout(self.quote_toolbar_wrap)
-        self.quote_toolbar_grid.setContentsMargins(0, 0, 0, 0)
-        self.quote_toolbar_grid.setHorizontalSpacing(8)
-        self.quote_toolbar_grid.setVerticalSpacing(8)
-        self.quote_toolbar_fields = [quote_search_control, self.quote_add]
-        self._reflow_quote_toolbar()
-        library_card.add_widget(self.quote_toolbar_wrap)
-        self.quote_model = VerseLibraryModel(self)
-        self.quote_list = VerseLibraryView()
-        self.quote_list.setModel(self.quote_model)
-        self.quote_list.set_menu_callback(self._open_quote_menu_for_model)
-        _set_accessibility(self.quote_list, "Verse library", "Choose a verse to read, edit, duplicate, delete, or select.")
-        library_card.add_widget(self.quote_count)
-        library_card.add_widget(self.quote_list, 1)
-        self.quote_current_actions = ContextualActionGroup()
-        self.quote_use_current = QPushButton("Use this verse")
-        self.quote_use_current.setObjectName("PrimaryButton")
-        self.quote_use_current.clicked.connect(self._stage_selected_manual_quote)
-        _set_accessibility(
-            self.quote_use_current,
-            "Use selected verse as current",
-            "With manual rotation selected, use this verse after you save changes.",
-        )
-        self.quote_current_feedback = QLabel("Choose manual rotation to set a specific current verse.")
-        self.quote_current_feedback.setObjectName("PageHelp")
-        self.quote_current_feedback.setWordWrap(True)
-        self.quote_current_feedback.setAccessibleName("Current verse selection status")
-        self.quote_current_actions.add_widget(self.quote_use_current)
-        self.quote_current_actions.add_widget(self.quote_current_feedback, 1)
-        self.quote_export_error = QPushButton("Copy error")
-        self.quote_export_error.setObjectName("LinkButton")
-        self.quote_export_error.setIcon(_settings_vector_icon("copy"))
-        self.quote_export_error.clicked.connect(self._copy_export_error)
-        self.quote_export_error.hide()
-        self.quote_current_actions.add_widget(self.quote_export_error)
-        library_card.add_widget(self.quote_current_actions)
-        self.quote_actions = ContextualActionGroup()
-        self.quote_edit = QPushButton("Edit")
-        self.quote_duplicate = QPushButton("Duplicate")
-        self.quote_delete = QPushButton("Delete")
-        self.quote_delete.setObjectName("DangerButton")
-        self.quote_import = QPushButton("Import")
-        self.quote_export = QPushButton("Export")
-        for button, handler, description in (
-            (self.quote_edit, self._edit_quote, "Edit the selected verse."),
-            (self.quote_duplicate, self._duplicate_quote, "Duplicate the selected verse."),
-            (self.quote_delete, self._delete_quote, "Delete the selected verse after you save changes."),
-            (self.quote_import, self._import_quotes, "Import verses into the library."),
-            (self.quote_export, self._export_quotes, "Export the current library as JSON."),
-        ):
-            button.clicked.connect(handler)
-            _set_accessibility(button, button.text(), description)
-            self.quote_actions.add_widget(button)
-        import_info = _info_button(
-            "Verse import details",
-            "Imports trim empty entries, skip exact duplicates, reject oversized entries, and stop at 500 verses.",
-        )
-        self.quote_actions.add_widget(import_info)
-        self.quote_actions.add_stretch()
-        library_card.add_widget(self.quote_actions)
-        self.bible_view_tabs = NeutralSettingsTabBar()
-        self.bible_view_tabs.setObjectName("EventTabsBar")
-        self.bible_view_tabs.setDocumentMode(True)
-        self.bible_view_tabs.setElideMode(Qt.TextElideMode.ElideNone)
-        self.bible_view_tabs.setAccessibleName("Bible verse views")
-        self.bible_view_tabs.addTab("Library")
-        self.bible_view_tabs.addTab("Display && rotation")
-        self.bible_view_tabs.setExpanding(False)
-        self.bible_view_tabs.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.bible_view_tabs.setMinimumHeight(40)
-        layout.addWidget(self.bible_view_tabs)
-        self.bible_views = QStackedWidget()
-        self.bible_views.setMinimumSize(0, 0)
-        # A hidden display preview must not dictate the Library's minimum
-        # height. The list takes the space left after its persistent actions.
-        self.bible_views.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
-        library_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.bible_views.addWidget(library_card)
-        self.bible_display_scroll = QScrollArea()
-        self.bible_display_scroll.setAccessibleName("Verse display and rotation")
-        self.bible_display_scroll.setWidgetResizable(True)
-        self.bible_display_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.bible_display_scroll.viewport().setAutoFillBackground(False)
-        display_page = QWidget()
-        display_page.setObjectName("SettingsPage")
-        display_layout = QVBoxLayout(display_page)
-        display_layout.setContentsMargins(0, 0, 0, 0)
-        display_layout.addWidget(self.bible_top_wrap)
-        display_layout.addStretch()
-        self.bible_display_scroll.setWidget(display_page)
-        self.bible_views.addWidget(self.bible_display_scroll)
-        self.bible_view_tabs.currentChanged.connect(self.bible_views.setCurrentIndex)
-        layout.addWidget(self.bible_views, 1)
-        page.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
-        layout.setAlignment(Qt.AlignmentFlag(0))
-        self._add_page("bible_verse", page)
+    def _show_bible_view(self, index: int) -> None:
+        display = index == 1
+        self.bible_library.setVisible(not display)
+        self.quote_add.setVisible(not display)
+        self.quote_import.setVisible(not display)
+        self.section_resets["bible_verse"].setVisible(display)
+        self.bible_display_card.setVisible(display)
+        self.bible_rotation_card.setVisible(display)
+        self.stack.widget(self.page_indices["bible_verse"]).verticalScrollBar().setValue(0)
 
     def _set_bible_view(self, view: str) -> None:
         self.bible_view_tabs.setCurrentIndex(1 if view == "display" else 0)
 
+    def _donate_button_style(self) -> str:
+        image_path = DONATE_IMAGE_PATH.as_posix()
+        return f"""
+            QToolButton#buyMeACoffeeButton {{
+                border: none;
+                border-image: url(\"{image_path}\") 0 0 0 0 stretch stretch;
+                background: transparent;
+                padding: 0px;
+            }}
+            QToolButton#buyMeACoffeeButton:hover {{
+                border: none;
+                border-image: url(\"{image_path}\") 0 0 0 0 stretch stretch;
+                background: transparent;
+            }}
+        """
+
+    def _build_donate_button(self) -> QToolButton:
+        button = QToolButton()
+        button.setObjectName("buyMeACoffeeButton")
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setToolTip(DONATE_TOOLTIP)
+        button.setAccessibleName("Buy Me a Coffee")
+        button.setAccessibleDescription(DONATE_TOOLTIP)
+        button.clicked.connect(_open_donation_page)
+        button.setFixedSize(98, 28)
+        button.setStyleSheet(self._donate_button_style())
+
+        if DONATE_IMAGE_PATH.exists():
+            button.setIcon(QIcon())
+        else:
+            button.setText("Buy me a coffee")
+
+        return button
+
     def _build_about_page(self) -> None:
-        page, layout, root_form = _page(
-            "About & support",
-            "Version, support, privacy, and backups.",
-        )
+        page, layout = _page("About & support", "Find version details, support links, and backup options.")
         self.about_page = page
-        page.setMaximumWidth(SETTINGS_ABOUT_MAX_WIDTH)
-        layout.removeItem(root_form)
+        layout.setSpacing(17)
         manifest = _manifest_metadata()
         product_name = str(manifest.get("name") or "Home Screen Dashboard")
         version = str(manifest.get("human_version") or "Unknown")
         compatibility = _manifest_compatibility(manifest)
-        notices_url = Path(__file__).resolve().with_name("THIRD_PARTY_NOTICES.md").as_uri()
-
-        def rich_label(value: str) -> QLabel:
-            label = QLabel(value)
-            label.setWordWrap(True)
-            label.setOpenExternalLinks(True)
-            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
-            return label
-
-        version_card = SettingsCard("Version and support")
-        definition_list = QWidget()
-        definition_list.setObjectName("AboutDefinitionList")
-        version_form = QFormLayout(definition_list)
-        version_form.setContentsMargins(0, 0, 0, 0)
-        version_form.setVerticalSpacing(8)
-        version_form.addRow("Version", QLabel(version))
-        version_form.addRow("Compatibility", QLabel(compatibility))
-        version_card.add_widget(definition_list)
         self.copy_diagnostics = QPushButton("Copy diagnostics")
-        self.copy_diagnostics.setIcon(_settings_vector_icon("copy"))
-        self.copy_diagnostics.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        self.copy_diagnostics.setMinimumWidth(
-            max(
-                self.copy_diagnostics.fontMetrics().horizontalAdvance("Copy diagnostics"),
-                self.copy_diagnostics.fontMetrics().horizontalAdvance("Copied"),
-            )
-            + 44
-        )
+        _button_icon(self.copy_diagnostics, "copy", "text")
+        self.copy_diagnostics.setMinimumWidth(160)
         diagnostics = "{} {} | {} | schema {}".format(
-            product_name,
-            version,
-            compatibility,
-            self.staged.get("schema_version", "Unknown"),
+            product_name, version, compatibility, self.staged.get("schema_version", "Unknown")
         )
         self.copy_diagnostics_timer = QTimer(self.copy_diagnostics)
         self.copy_diagnostics_timer.setSingleShot(True)
         self.copy_diagnostics_timer.setInterval(2000)
-        self.copy_diagnostics_timer.timeout.connect(
-            lambda: self.copy_diagnostics.setText("Copy diagnostics")
-        )
+        self.copy_diagnostics_timer.timeout.connect(lambda: self.copy_diagnostics.setText("Copy diagnostics"))
 
         def copy_about_diagnostics() -> None:
             QApplication.clipboard().setText(diagnostics)
@@ -4969,101 +4459,116 @@ class SettingsDialog(QDialog):
             self.copy_diagnostics_timer.start()
 
         self.copy_diagnostics.clicked.connect(copy_about_diagnostics)
-        support_actions = QWidget()
-        support_actions.setMinimumWidth(0)
-        support_actions.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Preferred,
-        )
-        self.about_support_actions_grid = QGridLayout(support_actions)
-        self.about_support_actions_grid.setContentsMargins(0, 0, 0, 0)
-        self.about_support_actions_grid.setHorizontalSpacing(8)
-        self.about_support_actions_grid.setVerticalSpacing(8)
-        self.about_documentation = ExternalLinkButton("Documentation", PROJECT_URL)
-        self.about_report_issue = ExternalLinkButton("Report an issue", ISSUES_URL)
-        self.about_support_action_widgets = (
-            self.copy_diagnostics,
-            self.about_documentation,
-            self.about_report_issue,
-        )
-        self._reflow_about_support_actions(False)
-        version_card.add_widget(support_actions)
-        self.about_version_card = version_card
+        banner = QWidget()
+        banner.setObjectName("VersionPanel")
+        banner.setMinimumHeight(100)
+        banner.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        brand = QHBoxLayout(banner)
+        brand.setContentsMargins(22, 12, 22, 12)
+        brand.setSpacing(16)
+        brand.addWidget(DashboardMark())
+        copy = QVBoxLayout()
+        copy.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        copy.setSpacing(6)
+        copy.addWidget(_row_label(product_name, "BrandTitle"))
+        copy.addWidget(_row_label(f"Version {version}   ·   {compatibility.removeprefix('Supports ')}", "PageHelp"))
+        brand.addLayout(copy, 1)
+        brand.addWidget(self.copy_diagnostics)
+        layout.addWidget(banner)
 
-        privacy_card = SettingsCard("Privacy and legal")
-        privacy_card.setMaximumWidth(880)
-        privacy_callout = QLabel(
-            "Dashboard data stays on this device and is not sent to external services."
-        )
-        privacy_callout.setObjectName("InfoBanner")
-        privacy_callout.setWordWrap(True)
-        privacy_card.add_widget(privacy_callout)
-        def add_about_disclosure(title: str, copy: str) -> None:
-            detail = rich_label(copy)
-            button = DisclosureHeader(title, detail)
-            privacy_card.add_widget(button)
-            privacy_card.add_widget(detail)
+        def link(title: str, description: str, asset: str, url: str) -> QPushButton:
+            button = QPushButton()
+            button.setObjectName("SupportLink")
+            button.setMinimumHeight(68)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            _set_accessibility(button, title, description)
+            button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(url)))
+            row = QHBoxLayout(button)
+            row.setContentsMargins(0, 6, 0, 6)
+            row.setSpacing(14)
+            leading = QLabel()
+            leading.setPixmap(_asset_icon(asset, 20, _palette_tokens()["highlight"]).pixmap(20, 20))
+            row.addWidget(leading)
+            words = QVBoxLayout()
+            words.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+            words.setSpacing(4)
+            words.addWidget(_row_label(title))
+            words.addWidget(_row_label(description, "FieldHelp"))
+            row.addLayout(words, 1)
+            arrow = QLabel()
+            arrow.setPixmap(_external_link_icon().pixmap(18, 18))
+            row.addWidget(arrow)
+            for child in button.findChildren(QLabel):
+                child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            return button
 
-        add_about_disclosure(
-            "Local data",
-            "Preferences, deck exclusions, local events, the verse library, and rotation state are stored in Anki’s add-on data on this device.",
+        help_card = PreferenceGroup("Help & support")
+        self.about_documentation = link(
+            "Documentation", "Read the setup guide and learn about study statistics.", "file-text", PROJECT_URL
         )
-        add_about_disclosure(
-            "License",
-            "GNU Affero General Public License, version 3 or later (AGPL-3.0-or-later).",
+        self.about_report_issue = link(
+            "Report an issue", "Share a bug or suggest a feature on GitHub.", "bug", ISSUES_URL
         )
-        add_about_disclosure(
-            "Third-party notices",
-            'Scripture quotations are taken from the Holy Bible, New Living Translation, copyright ©1996, 2004, 2015 by Tyndale House Foundation. Used by permission of Tyndale House Publishers. All rights reserved.<br><br><a href="{}">Read required third-party notices</a>'.format(
-                html_module.escape(notices_url, quote=True)
-            ),
-        )
-        self.about_privacy_card = privacy_card
+        help_card.add_widget(self.about_documentation)
+        help_card.add_widget(self.about_report_issue)
+        layout.addWidget(help_card)
 
-        recovery_card = SettingsCard("Backup and recovery")
-        self.about_recovery_card = recovery_card
-        recovery_card.setMaximumWidth(880)
-        recovery = QLabel(
-            "Export verse library edits before updating or reinstalling the add-on. "
-            "For a complete backup, close Anki and copy the add-on data folder. "
-            "Dashboard settings do not change cards or review history."
-        )
-        recovery.setWordWrap(True)
-        recovery.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
-        recovery_card.add_widget(recovery)
-        recovery_export = QPushButton("Export verse library edits")
-        self.recovery_export = recovery_export
-        recovery_export.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        recovery_export.clicked.connect(self._export_quotes)
-        _set_accessibility(
-            recovery_export,
-            "Export verse library edits",
-            "Export the current verse library as JSON.",
-        )
-        recovery_card.add_widget(recovery_export)
-        self.export_feedback = QLabel("")
-        self.export_feedback.setObjectName("PageHelp")
-        self.export_feedback.setWordWrap(True)
+        data = PreferenceGroup("Data & backups")
+        privacy = QWidget()
+        privacy.setMinimumHeight(78)
+        privacy_row = QHBoxLayout(privacy)
+        privacy_row.setContentsMargins(0, 8, 0, 8)
+        privacy_row.setSpacing(14)
+        shield = QLabel()
+        shield.setPixmap(_asset_icon("shield-check", 20, _palette_tokens()["success"]).pixmap(20, 20))
+        privacy_row.addWidget(shield)
+        details = QVBoxLayout()
+        details.setSpacing(4)
+        details.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        details.addWidget(_row_label("Stored on this device"))
+        details.addWidget(_row_label(
+            "Anki stores your preferences, events and verse library locally. Your cards and review history stay unchanged.",
+            "FieldHelp",
+        ))
+        privacy_row.addLayout(details, 1)
+        data.add_widget(privacy)
+        self.recovery_export = QPushButton("Export as JSON")
+        _button_icon(self.recovery_export, "download", "text")
+        self.recovery_export.setAccessibleName("Export verse library as JSON")
+        self.recovery_export.clicked.connect(self._export_quotes)
+        data.field("Verse library", self.recovery_export, "Export a copy before updating or reinstalling the add-on.", 74)
+        self.export_feedback = _row_label("", "PageHelp")
         self.export_feedback.setProperty("hdoLiveRegion", "polite")
+        self.export_feedback.hide()
         self.export_copy_error = QPushButton("Copy error")
         self.export_copy_error.setObjectName("LinkButton")
-        self.export_copy_error.setIcon(_settings_vector_icon("copy"))
+        _button_icon(self.export_copy_error, "copy")
         self.export_copy_error.hide()
         self.export_copy_error.clicked.connect(self._copy_export_error)
-        recovery_card.add_widget(self.export_feedback)
-        recovery_card.add_widget(self.export_copy_error)
-        self.about_cards_wrap = QWidget()
-        self.about_cards_wrap.setMinimumWidth(0)
-        self.about_cards_wrap.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Preferred,
+        data.add_widget(self.export_feedback, divider=False)
+        data.add_widget(self.export_copy_error, divider=False)
+        layout.addWidget(data)
+
+        legal = QLabel()
+        legal.setObjectName("FieldHelp")
+        legal.setWordWrap(True)
+        legal.setOpenExternalLinks(True)
+        legal.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        notices_url = (PACKAGE_ROOT / "THIRD_PARTY_NOTICES.md").as_uri()
+        legal.setText(
+            "For a complete backup, close Anki and copy the add-on data folder. "
+            "It includes deck exclusions and verse rotation state.<br><br>"
+            "GNU Affero General Public License, version 3 or later (AGPL-3.0-or-later).<br>"
+            "Scripture quotations are taken from the Holy Bible, New Living Translation, "
+            "copyright ©1996, 2004, 2015 by Tyndale House Foundation. "
+            "Used by permission of Tyndale House Publishers. All rights reserved. "
+            '<a href="{}">Third-party notices</a>'.format(html_module.escape(notices_url, quote=True))
         )
-        self.about_cards_grid = QGridLayout(self.about_cards_wrap)
-        self.about_cards_grid.setContentsMargins(0, 0, 0, 0)
-        self.about_cards_grid.setHorizontalSpacing(16)
-        self.about_cards_grid.setVerticalSpacing(16)
-        layout.addWidget(self.about_cards_wrap)
-        layout.addStretch()
+        bottom = QHBoxLayout()
+        bottom.addWidget(DisclosureHeader("Backup details and licenses", legal), 1)
+        bottom.addWidget(self._build_donate_button())
+        layout.addLayout(bottom)
+        layout.addWidget(legal)
         self._add_page("about_support", page)
 
     def _connect_change_signals(self) -> None:
@@ -5081,12 +4586,9 @@ class SettingsDialog(QDialog):
             self.theme_color,
         ):
             segmented.connect_changed(self._settings_changed)
-        for spin in (
-            self.opacity,
-            self.blur,
-            self.text_scale,
-        ):
-            spin.valueChanged.connect(self._settings_changed)
+        for key in ("opacity", "blur", "text_scale"):
+            spin = getattr(self, key)
+            spin.valueChanged.connect(lambda value, name=key: self._stage_display_value(name, value))
         for field in (
             self.forecast_days,
             self.font_size,
@@ -5106,246 +4608,39 @@ class SettingsDialog(QDialog):
         self.font_family.currentFontChanged.connect(
             self._update_bible_appearance_preview
         )
-        self.font_size.valueChanged.connect(self._update_bible_appearance_preview)
-        self.theme_color.connect_changed(self._update_bible_appearance_preview)
+        self.font_size.connect_changed(self._update_bible_appearance_preview)
+        self.theme_color.connect_changed(self._update_color_swatch)
         self.quote_search.textChanged.connect(self._quote_search_changed)
-        self.quote_search.textChanged.connect(
-            lambda value: self.quote_search_clear.setVisible(bool(value.strip()))
-        )
         self.quote_list.selectionModel().currentChanged.connect(self._update_quote_detail)
         self.rotation.connect_changed(self._update_quote_actions)
 
-    @staticmethod
-    def _place_grid_widgets(
-        grid: QGridLayout,
-        widgets: List[QWidget],
-        columns: int,
-    ) -> None:
-        while grid.count():
-            grid.takeAt(0)
-        host = grid.parentWidget()
-        visible_widgets: List[QWidget] = []
-        for widget in widgets:
-            # A newly-created QWidget is hidden and parentless until a layout
-            # adopts it. Filtering on isHidden() first left every initial field
-            # parentless. A later setVisible(True) could therefore realize that
-            # field as a temporary top-level native window, which moves macOS
-            # out of Anki's full-screen Space. Mount new fields as children
-            # before showing or filtering them. Already-parented fields retain
-            # any intentional hidden state across subsequent reflows.
-            if widget.parentWidget() is None:
-                if host is None:
-                    continue
-                widget.setParent(host)
-                widget.show()
-            if not widget.isHidden():
-                visible_widgets.append(widget)
-        columns = max(1, columns)
-        for index, widget in enumerate(visible_widgets):
-            grid.addWidget(widget, index // columns, index % columns)
-        for column in range(max(4, columns)):
-            grid.setColumnStretch(column, 1 if column < columns else 0)
-        grid.invalidate()
-
-    def _reflow_compact_grids(self) -> None:
-        self._fit_event_empty_copy()
-        large_text = self.fontMetrics().lineSpacing() >= 22
-        if hasattr(self, "appearance_grid"):
-            width = self.appearance_card.width() if hasattr(self, "appearance_card") else 0
-            while self.appearance_grid.count():
-                self.appearance_grid.takeAt(0)
-            host = self.appearance_grid.parentWidget()
-            for field in self.appearance_fields:
-                if field.parentWidget() is None and host is not None:
-                    field.setParent(host)
-                    field.show()
-            for row, field in enumerate(self.appearance_fields):
-                self.appearance_grid.addWidget(field, row, 0)
-            self.appearance_grid.setColumnStretch(0, 1)
-            self.appearance_grid.setColumnStretch(1, 0)
-            self.appearance_grid.invalidate()
-        if hasattr(self, "bible_display_grid"):
-            width = self.bible_display_card.width()
-            columns = 1 if large_text or width < 520 else 2
-            self._place_grid_widgets(self.bible_display_grid, self.bible_display_fields, columns)
-
-    @staticmethod
-    def _reflow_card_pair(
-        grid: QGridLayout,
-        first: QWidget,
-        second: QWidget,
-        wide: bool,
-    ) -> None:
-        grid.removeWidget(first)
-        grid.removeWidget(second)
-        if wide:
-            grid.addWidget(first, 0, 0, Qt.AlignmentFlag.AlignTop)
-            grid.addWidget(second, 0, 1, Qt.AlignmentFlag.AlignTop)
-            grid.setColumnStretch(0, 1)
-            grid.setColumnStretch(1, 1)
-        else:
-            grid.addWidget(first, 0, 0, Qt.AlignmentFlag.AlignTop)
-            grid.addWidget(second, 1, 0, Qt.AlignmentFlag.AlignTop)
-            grid.setColumnStretch(0, 1)
-            grid.setColumnStretch(1, 0)
-        grid.invalidate()
-
-    def _reflow_about_support_actions(self, compact: bool) -> None:
-        if not hasattr(self, "about_support_actions_grid"):
+    def _stage_display_value(self, name: str, value: int) -> None:
+        """A slider value is already bounded. Validate the full draft on Save."""
+        if self._building:
             return
-        grid = self.about_support_actions_grid
-        copy_button, documentation, report_issue = self.about_support_action_widgets
-        for widget in self.about_support_action_widgets:
-            grid.removeWidget(widget)
-        if compact:
-            grid.addWidget(copy_button, 0, 0, Qt.AlignmentFlag.AlignLeft)
-            grid.addWidget(documentation, 0, 1, Qt.AlignmentFlag.AlignLeft)
-            grid.addWidget(report_issue, 1, 0, 1, 2, Qt.AlignmentFlag.AlignLeft)
-            grid.setColumnStretch(0, 0)
-            grid.setColumnStretch(1, 0)
-            grid.setColumnStretch(2, 1)
-            grid.setColumnStretch(3, 0)
-        else:
-            grid.addWidget(copy_button, 0, 0, Qt.AlignmentFlag.AlignLeft)
-            grid.addWidget(documentation, 0, 1, Qt.AlignmentFlag.AlignLeft)
-            grid.addWidget(report_issue, 0, 2, Qt.AlignmentFlag.AlignLeft)
-            grid.setColumnStretch(0, 0)
-            grid.setColumnStretch(1, 0)
-            grid.setColumnStretch(2, 0)
-            grid.setColumnStretch(3, 1)
-        grid.invalidate()
-
-    def _reflow_page_card_grids(self) -> None:
-        """Use deliberate two-column compositions at 760 px of content."""
-
-        large_text = self.fontMetrics().lineSpacing() >= 22
-
-        if hasattr(self, "calendar_cards_grid"):
-            calendar_host = self.calendar_cards_grid.parentWidget()
-            wide = (
-                not large_text
-                and calendar_host is not None
-                and calendar_host.width() >= SETTINGS_TWO_COLUMN_CONTENT_WIDTH
-            )
-            self._reflow_card_pair(
-                self.calendar_cards_grid,
-                self.calendar_cards[0],
-                self.calendar_cards[1],
-                wide,
-            )
-
-        if hasattr(self, "bible_top_grid"):
-            wide = (
-                not large_text
-                and self.bible_top_wrap.width() >= SETTINGS_TWO_COLUMN_CONTENT_WIDTH
-            )
-            self._reflow_card_pair(
-                self.bible_top_grid,
-                self.bible_display_card,
-                self.bible_rotation_card,
-                wide,
-            )
-
-        if hasattr(self, "about_cards_grid"):
-            for card in (
-                self.about_version_card,
-                self.about_privacy_card,
-                self.about_recovery_card,
-            ):
-                self.about_cards_grid.removeWidget(card)
-            wide = (
-                not large_text
-                and self.about_cards_wrap.width() >= SETTINGS_TWO_COLUMN_CONTENT_WIDTH
-            )
-            if wide:
-                self.about_cards_grid.addWidget(self.about_version_card, 0, 0, Qt.AlignmentFlag.AlignTop)
-                self.about_cards_grid.addWidget(self.about_privacy_card, 1, 0, Qt.AlignmentFlag.AlignTop)
-                self.about_cards_grid.addWidget(
-                    self.about_recovery_card,
-                    0,
-                    1,
-                    2,
-                    1,
-                    Qt.AlignmentFlag.AlignTop,
-                )
-                self.about_cards_grid.setColumnStretch(0, 1)
-                self.about_cards_grid.setColumnStretch(1, 1)
-            else:
-                self.about_cards_grid.addWidget(self.about_version_card, 0, 0)
-                self.about_cards_grid.addWidget(self.about_privacy_card, 1, 0)
-                self.about_cards_grid.addWidget(self.about_recovery_card, 2, 0)
-                self.about_cards_grid.setColumnStretch(0, 1)
-                self.about_cards_grid.setColumnStretch(1, 0)
-            available_card_width = self.about_cards_wrap.width()
-            if wide:
-                available_card_width = max(
-                    0,
-                    (
-                        available_card_width
-                        - self.about_cards_grid.horizontalSpacing()
-                    )
-                    // 2,
-                )
-            self._reflow_about_support_actions(
-                large_text or available_card_width < 500
-            )
-            self.about_cards_grid.invalidate()
+        self.draft.values["appearance"][name] = value
+        self.staged["appearance"][name] = value
+        self._update_dirty_state()
 
     def _reflow_event_toolbar(self) -> None:
-        if not hasattr(self, "event_toolbar_grid"):
+        grid = self.event_toolbar_grid
+        compact = self.body_shell.width() < 788 or self.fontMetrics().lineSpacing() >= 22
+        if getattr(self, "_event_toolbar_compact", None) == compact:
             return
-        for widget in self.event_toolbar_fields:
-            self.event_toolbar_grid.removeWidget(widget)
-        large_text = self.fontMetrics().lineSpacing() >= 22
-        width = self.event_surface.width() if hasattr(self, "event_surface") else 0
-        search, sort, add = self.event_toolbar_fields
-        if large_text or width < 440:
-            self.event_toolbar_grid.addWidget(
-                add, 0, 0, Qt.AlignmentFlag.AlignLeft
-            )
-            self.event_toolbar_grid.addWidget(search, 1, 0)
-            self.event_toolbar_grid.addWidget(sort, 2, 0)
-            self.event_toolbar_grid.setColumnStretch(0, 1)
-            self.event_toolbar_grid.setColumnStretch(1, 0)
-            self.event_toolbar_grid.setColumnStretch(2, 0)
-        elif width < 680:
-            self.event_toolbar_grid.addWidget(search, 0, 0, 1, 2)
-            self.event_toolbar_grid.addWidget(sort, 1, 0)
-            self.event_toolbar_grid.addWidget(
-                add, 1, 1, Qt.AlignmentFlag.AlignRight
-            )
-            self.event_toolbar_grid.setColumnStretch(0, 1)
-            self.event_toolbar_grid.setColumnStretch(1, 0)
-            self.event_toolbar_grid.setColumnStretch(2, 0)
-        else:
-            self.event_toolbar_grid.addWidget(search, 0, 0)
-            self.event_toolbar_grid.addWidget(
-                sort, 0, 1, Qt.AlignmentFlag.AlignRight
-            )
-            self.event_toolbar_grid.addWidget(
-                add, 0, 2, Qt.AlignmentFlag.AlignRight
-            )
-            self.event_toolbar_grid.setColumnStretch(0, 1)
-            self.event_toolbar_grid.setColumnStretch(1, 0)
-            self.event_toolbar_grid.setColumnStretch(2, 0)
-        self.event_toolbar_grid.invalidate()
-
-    def _reflow_quote_toolbar(self) -> None:
-        if not hasattr(self, "quote_toolbar_grid"):
-            return
-        for widget in self.quote_toolbar_fields:
-            self.quote_toolbar_grid.removeWidget(widget)
-        width = self.quote_toolbar_wrap.width()
-        compact = self.fontMetrics().lineSpacing() >= 22 or width < 520
-        search, add = self.quote_toolbar_fields
+        self._event_toolbar_compact = compact
+        for widget in (self.event_tabs, self.event_search, self.event_sort, self.event_toolbar_add):
+            grid.removeWidget(widget)
+        grid.addWidget(self.event_tabs, 0, 0, Qt.AlignmentFlag.AlignLeft)
         if compact:
-            self.quote_toolbar_grid.addWidget(search, 0, 0)
-            self.quote_toolbar_grid.addWidget(add, 1, 0, Qt.AlignmentFlag.AlignLeft)
+            grid.addWidget(self.event_toolbar_add, 0, 1, Qt.AlignmentFlag.AlignRight)
+            grid.addWidget(self.event_search, 1, 0)
+            grid.addWidget(self.event_sort, 1, 1, Qt.AlignmentFlag.AlignRight)
         else:
-            self.quote_toolbar_grid.addWidget(search, 0, 0)
-            self.quote_toolbar_grid.addWidget(add, 0, 1, Qt.AlignmentFlag.AlignRight)
-        self.quote_toolbar_grid.setColumnStretch(0, 1)
-        self.quote_toolbar_grid.setColumnStretch(1, 0)
+            grid.addWidget(self.event_search, 0, 1)
+            grid.addWidget(self.event_sort, 0, 2, Qt.AlignmentFlag.AlignRight)
+            grid.addWidget(self.event_toolbar_add, 0, 3, Qt.AlignmentFlag.AlignRight)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 0 if compact else 1)
 
     def _dashboard_theme_changed(self, *_args: object) -> None:
         self._queue_theme_palette_stage(refresh_controls=True)
@@ -5396,32 +4691,8 @@ class SettingsDialog(QDialog):
         if not all(hasattr(self, name) for name in ("preset", "opacity_slider", "opacity", "blur_slider", "blur")):
             return
         enabled = _combo_value(self.preset, "Sapphire Glass") == "Sapphire Glass"
-        for widget in (self.opacity_slider, self.opacity):
-            widget.setEnabled(True)
-        for widget in (self.blur_slider, self.blur):
+        for widget in (self.opacity_slider, self.opacity, self.blur_slider, self.blur):
             widget.setEnabled(enabled)
-        if hasattr(self, "opacity_field"):
-            self.opacity_field.setVisible(True)
-        if hasattr(self, "blur_field_label"):
-            self.blur_field_label.setVisible(True)
-        if hasattr(self, "blur_field"):
-            self.blur_field.setVisible(True)
-        if hasattr(self, "blur_availability"):
-            self.blur_availability.setVisible(not enabled)
-        self._reflow_compact_grids()
-
-    def _select_heatmap_preset(self, preset_name: str) -> None:
-        theme_name = _combo_value(self.preset, "Sapphire Glass")
-        if preset_name not in HEATMAP_PRESETS[theme_name]:
-            preset_name = DEFAULT_HEATMAP_PRESETS[theme_name]
-        self._heatmap_preset_preferences[theme_name] = preset_name
-        if hasattr(self, "heatmap_preset"):
-            index = self.heatmap_preset.findData(preset_name)
-            if index >= 0 and self.heatmap_preset.currentIndex() != index:
-                blocked = self.heatmap_preset.blockSignals(True)
-                self.heatmap_preset.setCurrentIndex(index)
-                self.heatmap_preset.blockSignals(blocked)
-        self._queue_theme_palette_stage()
 
     def _heatmap_preset_changed(self, *_args: object) -> None:
         if not hasattr(self, "heatmap_preset"):
@@ -5465,14 +4736,16 @@ class SettingsDialog(QDialog):
             "dark" if self.controller.is_dark() else "light"
         ) if mode == "auto" else mode
         self.heatmap_preset.set_samples({
-            name: [modes[variant]["heat_complete_{}".format(index)] for index in range(1, 6)]
+            name: [modes[variant]["heat_complete_{}".format(index)] for index in range(6)]
             for name, modes in HEATMAP_PRESETS[theme_name].items()
         })
         self.preset.set_samples({
-            name: [modes[variant]["ui_surface_1"]] for name, modes in PRESETS.items()
+            name: [modes[variant]["ui_canvas"]] + [
+                modes[variant][f"heat_complete_{i}"] for i in range(6)
+            ] for name, modes in PRESETS.items()
         })
 
-    def _update_color_swatch(self) -> None:
+    def _update_color_swatch(self, *_args: object) -> None:
         if not hasattr(self, "font_color_swatch"):
             return
         tokens = getattr(self, "_hdo_theme_tokens", _palette_tokens())
@@ -5488,19 +4761,18 @@ class SettingsDialog(QDialog):
             self.font_color.setText(self.font_color_value.upper())
         self.font_color_swatch.setText("")
         self.font_color_swatch.setVisible(not invalid_custom)
-        self.font_color_swatch.setStyleSheet(
-            "background: {}; border: 2px solid {}; border-radius: 7px;".format(
-                self.font_color_value,
-                tokens["border"],
-            )
+        swatch_style = "background: {}; border: 2px solid {}; border-radius: 7px;".format(
+            self.font_color_value, tokens["border"]
         )
+        if self.font_color_swatch.styleSheet() != swatch_style:
+            self.font_color_swatch.setStyleSheet(swatch_style)
         preset_name = _combo_value(self.preset, "Sapphire Glass") if hasattr(self, "preset") else "Sapphire Glass"
         dashboard_mode = _combo_value(self.mode, "auto") if hasattr(self, "mode") else "auto"
         variants = ("light", "dark") if dashboard_mode == "auto" else (dashboard_mode,)
         dashboard_contrast = {
             variant: _color_contrast(
                 self.font_color_value,
-                PRESETS.get(preset_name, PRESETS["Sapphire Glass"])[variant]["ui_surface_1"],
+                PRESETS[preset_name][variant]["ui_surface_1" if preset_name == "High Contrast" else "ui_reading"],
             )
             for variant in variants
         }
@@ -5544,7 +4816,7 @@ class SettingsDialog(QDialog):
         if not hasattr(self, "bible_appearance_preview"):
             return
         family = self.font_family.currentFont().family()
-        pixel_size = self.font_size.value()
+        pixel_size = round(self.font_size.value() * self.text_scale.value() / 100)
         preset_name = _combo_value(self.preset, "Sapphire Glass")
         dashboard_mode = _combo_value(self.mode, "auto")
         variant = ("dark" if self.controller.is_dark() else "light") if dashboard_mode == "auto" else dashboard_mode
@@ -5554,8 +4826,12 @@ class SettingsDialog(QDialog):
             color = PRESETS[preset_name][variant]["ui_text_primary"]
         selected = self._selected_quote_index() if hasattr(self, "quote_list") else None
         sample = self.quotes[selected] if selected is not None and 0 <= selected < len(self.quotes) else ""
+        if not sample:
+            sample = self.pending_manual_quote or self._saved_current_quote or next(iter(self.quotes), "")
+        daily = _combo_value(self.rotation, "daily") == "daily"
         self.bible_appearance_preview.set_preview(
-            family, pixel_size, color, PRESETS[preset_name][variant]["ui_surface_1"], sample
+            family, pixel_size, color, PRESETS[preset_name][variant], sample,
+            "Verse of the day" if daily else "Bible verse",
         )
 
     def _apply_theme(self) -> None:
@@ -5564,7 +4840,6 @@ class SettingsDialog(QDialog):
         stylesheet = _settings_style(config, self.controller.is_dark())
         if self.styleSheet() != stylesheet:
             self.setStyleSheet(stylesheet)
-        self.footer._donate_btn.setStyleSheet(self.footer._donate_button_style())
         _apply_role_fonts(self)
         self._update_color_swatch()
         self._refresh_heatmap_palette_preview()
@@ -5583,6 +4858,9 @@ class SettingsDialog(QDialog):
         self._refresh_heatmap_palette_preview()
         if self._active_prompt is not None:
             self._active_prompt.refresh_palette()
+        for button in self.findChildren(QPushButton):
+            if button.property("artwork"):
+                _button_icon(button, button.property("artwork"), button.property("ink"), button.iconSize().width())
         for view in self.findChildren(QAbstractItemView):
             view.viewport().update()
 
@@ -5592,16 +4870,27 @@ class SettingsDialog(QDialog):
         self.forecast_days.setEnabled(True)
         self.forecast_days.setVisible(True)
         self.forecast_range_label.setVisible(True)
+        self.show_forecast.setEnabled(self.forecast_days.value() > 0)
+        self.indicator_row.help_label.setText(
+            "Hover over a date to see its due count even when indicators are hidden."
+            if self.forecast_days.value() else "Set a future review range to show indicators."
+        )
 
     def _update_rotation_help(self, *_args: object) -> None:
         if not hasattr(self, "rotation_help"):
             return
+        self.rotation_link.setText({
+            "daily": "Daily rotation",
+            "every render": "Rotate on refresh",
+            "manual": "Manual rotation",
+        }.get(_combo_value(self.rotation, "daily"), "Daily rotation"))
+        self._update_bible_appearance_preview()
         self.rotation_help.setText(
             {
-                "daily": "Selects one new verse each day.",
+                "daily": "Choose a new verse each day.",
                 "every render": "Selects another verse whenever the dashboard refreshes.",
                 "manual": "Keeps the selected verse until you choose another.",
-            }.get(_combo_value(self.rotation, "daily"), "Selects one new verse each day.")
+            }.get(_combo_value(self.rotation, "daily"), "Choose a new verse each day.")
         )
 
     def _update_history_range_visibility(self, *_args: object) -> None:
@@ -5611,6 +4900,7 @@ class SettingsDialog(QDialog):
         self.ignore_before.setEnabled(visible)
         self.ignore_before.setVisible(visible)
         self.history_start_label.setVisible(visible)
+        self.history_start_label.divider.setVisible(visible)
 
     def _update_dependencies(self) -> None:
         state = self.draft.dependency_state
@@ -5628,6 +4918,7 @@ class SettingsDialog(QDialog):
         self.font_color_swatch.setFocusPolicy(focus_policy)
         if hasattr(self, "custom_color_container"):
             self.custom_color_container.setVisible(state["bible.font_color"])
+            self.custom_color_container.divider.setVisible(state["bible.font_color"])
 
     def _sync_draft(self) -> None:
         if self._building:
@@ -5637,7 +4928,6 @@ class SettingsDialog(QDialog):
         self.staged = deepcopy(self.draft.values)
         self._update_dependencies()
         self._update_dirty_state()
-        self._apply_theme()
 
     def _update_dirty_state(self) -> None:
         changed_paths = self.draft.changed_paths
@@ -5666,7 +4956,7 @@ class SettingsDialog(QDialog):
                 dirty and not self._font_color_invalid and not number_invalid
             )
         if hasattr(self, "revert_button"):
-            self.revert_button.setVisible(dirty)
+            self.revert_button.setEnabled(dirty)
         if self._last_save_error:
             self.footer.set_error(
                 self._last_save_error,
@@ -5707,7 +4997,7 @@ class SettingsDialog(QDialog):
                 getattr(self, "forecast_days", None),
                 getattr(self, "font_size", None),
             )
-            if isinstance(field, (SuffixNumberField, VerseSizeSpinBox))
+            if isinstance(field, SuffixNumberField)
         ]
 
     def _number_fields_are_valid(self) -> bool:
@@ -5731,31 +5021,20 @@ class SettingsDialog(QDialog):
             self._set_status("clean", "")
 
     def _update_reset_visibility(self) -> None:
-        scoped_cards = (
-            (getattr(self, "appearance_card", None), "appearance"),
-            (getattr(self, "placement_card", None), "panel_placement"),
-            (getattr(self, "study_metrics_card", None), "study_metrics"),
-            (getattr(self, "calendar_display_card", None), "calendar_display"),
-            (getattr(self, "calendar_range_card", None), "calendar_range"),
-            (getattr(self, "local_data_card", None), "local_data"),
-            (getattr(self, "bible_display_card", None), "bible_appearance"),
-            (getattr(self, "bible_rotation_card", None), "bible_rotation"),
-        )
-        for card, scope in scoped_cards:
-            if isinstance(card, SettingsCard) and card.reset_button is not None:
-                card.reset_button.setVisible(
-                    self.draft.scope_differs_from_defaults(scope)
-                    or self._scope_has_visual_error(scope)
-                )
+        for section, button in self.section_resets.items():
+            button.setEnabled(
+                self.draft.scope_differs_from_defaults(section)
+                or self._scope_has_visual_error(section)
+            )
 
     def _scope_has_visual_error(self, scope: str) -> bool:
         """Return whether a card owns an invalid value visible in its controls."""
 
-        if scope == "study_metrics":
+        if scope in {"study_metrics", "dashboard"}:
             return not self.retention_target.is_valid()
-        if scope == "calendar_range":
+        if scope in {"calendar_range", "calendar"}:
             return not self.forecast_days.is_valid()
-        if scope == "bible_appearance":
+        if scope in {"bible_appearance", "bible_verse"}:
             return self._font_color_invalid or not self.font_size.is_valid()
         return False
 
@@ -5872,6 +5151,17 @@ class SettingsDialog(QDialog):
             self._sync_draft()
             self._restore_transient_view_state(view_state)
             return
+        if record.get("kind") == "event_delete":
+            event = record["event"]
+            items = self.staged["events"]["items"]
+            if not any(item["id"] == event["id"] for item in items):
+                items.insert(record["index"], event)
+                self._clear_event_feedback()
+                self._refresh_event_lists(
+                    select_event_id=event["id"],
+                    select_archived=bool(event["archived"]),
+                )
+            return
         if record.get("kind") != "event_archive":
             return
         event_id = str(record.get("event_id", ""))
@@ -5886,6 +5176,7 @@ class SettingsDialog(QDialog):
         values = record.get("values")
         if event is None or not isinstance(values, Mapping):
             return
+        self._clear_event_feedback()
         event["archived"] = bool(values.get("archived", False))
         event["archived_at"] = str(values.get("archived_at", ""))
         self._refresh_event_lists(
@@ -5983,6 +5274,9 @@ class SettingsDialog(QDialog):
         if isinstance(combo, SegmentedControl):
             combo.setValue(value)
             return
+        if isinstance(combo, HistoryRangeCombo):
+            combo.set_choice(str(value))
+            return
         index = combo.findData(value)
         if index >= 0:
             combo.setCurrentIndex(index)
@@ -5995,11 +5289,11 @@ class SettingsDialog(QDialog):
         """Hydrate all controls, or only the controls owned by one Reset card."""
 
         full = not scope
-        appearance_scopes = {"appearance", "dashboard"}
+        appearance_scopes = {"appearance"}
         study_scopes = {"study_metrics", "dashboard", "home_screen_legacy"}
         calendar_display_scopes = {"calendar_display", "calendar"}
         calendar_range_scopes = {"calendar_range", "calendar"}
-        local_data_scopes = {"local_data", "calendar"}
+        local_data_scopes = {"local_data", "dashboard"}
         bible_appearance_scopes = {"bible_appearance", "bible_verse"}
         bible_rotation_scopes = {"bible_rotation", "bible_verse"}
         previous_building = self._building
@@ -6014,16 +5308,12 @@ class SettingsDialog(QDialog):
                 self.opacity.setValue(int(appearance["opacity"]))
                 self.blur.setValue(int(appearance.get("blur", 12)))
                 self.text_scale.setValue(int(appearance["text_scale"]))
-                self._set_combo_data(
-                    self.home_screen_position,
-                    config["home_screen"]["position"],
-                )
                 self._heatmap_preset_preferences = deepcopy(
                     heatmap.get("presets_by_theme", {})
                 )
                 self._update_glass_controls()
                 self._refresh_heatmap_preset_options()
-            elif scope == "home_screen_legacy":
+            if full or scope in {"dashboard", "panel_placement", "home_screen_legacy"}:
                 self._set_combo_data(
                     self.home_screen_position,
                     config["home_screen"]["position"],
@@ -6202,7 +5492,7 @@ class SettingsDialog(QDialog):
         for row in range(self.deck_tree.topLevelItemCount()):
             visit(self.deck_tree.topLevelItem(row), True)
         row_height = _row_target_height(self.deck_tree)
-        self.deck_tree.setFixedHeight(max(row_height + 8, visible_rows * row_height + 8))
+        self.deck_tree.setFixedHeight(max(row_height + 8, min(7, visible_rows) * row_height + 8))
 
     def _set_deck_subtree_state(
         self,
@@ -6369,6 +5659,7 @@ class SettingsDialog(QDialog):
 
     def _update_deck_exclusion_summary(self, *_args: object) -> None:
         excluded_ids = self._minimal_excluded_deck_ids()
+        self._excluded_deck_ids = excluded_ids
         shown = 0
         shown_excluded = 0
         for item in self._walk_deck_items():
@@ -6381,6 +5672,7 @@ class SettingsDialog(QDialog):
                 shown += 1
                 if item.checkState(0) == Qt.CheckState.Checked:
                     shown_excluded += 1
+        self.deck_count.setText(f"{len(excluded_ids)} selected")
         self.deck_exclusion_summary.setText(
             "{} deck exclusion{} · {} of {} filtered decks excluded".format(
                 len(excluded_ids),
@@ -6403,6 +5695,8 @@ class SettingsDialog(QDialog):
 
     def _filter_decks(self, value: str) -> None:
         needle = value.strip().casefold()
+        if needle:
+            self.deck_toggle.setChecked(True)
 
         def visit(item: QTreeWidgetItem) -> bool:
             path = str(item.data(0, DECK_PATH_ROLE) or item.text(0))
@@ -6505,7 +5799,9 @@ class SettingsDialog(QDialog):
         self._sync_draft()
 
     def _gather(self) -> Dict[str, Any]:
-        config = deepcopy(self.staged)
+        # replace_values owns normalization and deep copying. Keep the large
+        # verse/event collections read-only until then.
+        config = {key: dict(value) if isinstance(value, dict) else value for key, value in self.staged.items()}
         config["appearance"].update(
             preset=_combo_value(self.preset, "Sapphire Glass"),
             mode=_combo_value(self.mode, "auto"),
@@ -6522,11 +5818,15 @@ class SettingsDialog(QDialog):
             retention_target=self.retention_target.value(),
         )
         config["new_cards"].update(include_rescheduled=self.include_rescheduled.isChecked())
-        excluded = self._minimal_excluded_deck_ids()
+        excluded = self._excluded_deck_ids
         history_days, ignore_before = history_range_values(
             _combo_value(self.history_range, "all"),
             self.ignore_before.date().toString("yyyy-MM-dd"),
         )
+        # Older configurations can combine both limits. Preserve that pair
+        # when the user edits an unrelated preference.
+        if ignore_before and ignore_before == config["heatmap"].get("ignore_before"):
+            history_days = config["heatmap"].get("history_days", 0)
         config["heatmap"].update(
             calendar_view=_combo_value(self.calendar_view, "year"),
             week_start=int(
@@ -6559,7 +5859,7 @@ class SettingsDialog(QDialog):
             theme_aware_color=self.theme_color.value("theme") == "theme",
             rotation_mode=_combo_value(self.rotation, "daily"),
         )
-        return normalize_config(config)
+        return config
 
     def _selected_event(self) -> Optional[MutableMapping[str, Any]]:
         widget = self.active_events if self.event_tabs.currentIndex() == 0 else self.archived_events
@@ -6579,8 +5879,9 @@ class SettingsDialog(QDialog):
         if select_event_id is None and previously_selected is not None:
             select_event_id = str(previously_selected.get("id"))
             select_archived = bool(previously_selected.get("archived"))
-        self.active_events.clear(); self.archived_events.clear()
-        needle = self.event_search.text().strip().casefold() if hasattr(self, "event_search") else ""
+        self.active_events.clear()
+        self.archived_events.clear()
+        baseline_items = {str(item["id"]): item for item in self.draft.baseline["events"]["items"]}
         sort_value = _combo_value(self.event_sort, "ascending") if hasattr(self, "event_sort") else "ascending"
         if sort_value == "name":
             events = sorted(
@@ -6602,67 +5903,65 @@ class SettingsDialog(QDialog):
                 reverse=sort_value == "descending",
             )
         for event in events:
-            if needle and needle not in event["name"].casefold() and needle not in event["date"]: continue
             event_id = str(event["id"])
-            status = self._event_stage_status(event)
+            status = self._event_stage_status(event, baseline_items)
             item = SettingsTableRow([""], event["id"], [event["name"]])
-            item.setData(0, EVENT_DATE_ROLE, _display_date(event["date"]))
+            item.setData(0, EVENT_DATE_ROLE, event["date"])
             item.setData(0, EVENT_NAME_ROLE, event["name"])
             item.setData(0, EVENT_STATUS_ROLE, status)
             tree = self.archived_events if event.get("archived") else self.active_events
             tree.addTopLevelItem(item)
-            metadata = "{}{}".format(
-                _display_date(event["date"]),
-                " · {}".format(status) if status else "",
-            )
+            archived = bool(event.get("archived"))
             row_widget = EventRowWidget(
-                tree,
-                item,
-                str(event["name"]),
-                metadata,
-                (
-                    None
-                    if bool(event.get("archived"))
-                    else lambda event_key=event_id: self._invoke_event_action(
-                        event_key, False, "edit"
-                    )
-                ),
+                tree, item, event, status,
+                lambda action, key=event_id, was_archived=archived: self._invoke_event_action(key, was_archived, action),
             )
-            _apply_role_fonts(row_widget)
             row_height = _event_row_target_height(tree, row_widget)
-            item.setSizeHint(
-                0,
-                QSize(max(1, tree.viewport().width()), row_height),
-            )
+            row_widget.setFixedHeight(row_height)
+            item.setSizeHint(0, QSize(1, row_height))
             tree.setItemWidget(item, 0, row_widget)
-            self._attach_event_menu(tree, item, row_widget, event_id, bool(event.get("archived")))
-        _apply_view_row_targets(self.active_events)
-        _apply_view_row_targets(self.archived_events)
-        self.event_tabs.setTabText(0, "Active ({})".format(self.active_events.topLevelItemCount()))
-        self.event_tabs.setTabText(1, "Archived ({})".format(self.archived_events.topLevelItemCount()))
-        if hasattr(self, "event_toolbar_wrap"):
-            self.event_toolbar_wrap.setVisible(bool(self.staged["events"]["items"]))
-        if select_event_id is not None:
-            self._select_event_id(select_event_id, bool(select_archived))
-        self._fit_event_tree(self.active_events)
-        self._fit_event_tree(self.archived_events)
         self._settings_changed()
         self._reconcile_event_feedback()
+        if select_event_id is not None:
+            self._select_event_id(select_event_id, bool(select_archived))
+        self._filter_event_lists()
+
+    def _filter_event_lists(self, *_args: object) -> None:
+        # Searching changes only visibility. Rebuilding or normalizing events
+        # here would also lose the selection and keyboard focus on every key.
+        needle = self.event_search.text().strip().casefold()
+        for tree in (self.active_events, self.archived_events):
+            count = 0
+            months = set()
+            for row in range(tree.topLevelItemCount()):
+                item = tree.topLevelItem(row)
+                date = item.data(0, EVENT_DATE_ROLE)
+                matched = (
+                    not needle or needle in item.data(0, EVENT_NAME_ROLE).casefold()
+                    or needle in date or needle in _display_date(date).casefold()
+                )
+                item.setHidden(not matched)
+                if matched:
+                    count += 1
+                    months.add(date[:7])
+            tree.setProperty("matchingRows", count)
+            label = ""
+            if len(months) == 1:
+                date = QDate.fromString(next(iter(months)) + "-01", "yyyy-MM-dd")
+                label = QLocale.system().toString(date, "MMMM yyyy").upper()
+            tree.setProperty("period", label)
+            self._fit_event_tree(tree)
         self._update_event_actions()
 
     def _baseline_event(self, event_id: str) -> Optional[Mapping[str, Any]]:
-        return next(
-            (
-                item
-                for item in self.draft.baseline.get("events", {}).get("items", [])
-                if isinstance(item, Mapping)
-                and str(item.get("id", "")) == event_id
-            ),
-            None,
-        )
+        return next((event for event in self.draft.baseline["events"]["items"]
+                     if str(event["id"]) == event_id), None)
 
-    def _event_stage_status(self, event: Mapping[str, Any]) -> str:
-        baseline = self._baseline_event(str(event.get("id", "")))
+    def _event_stage_status(
+        self, event: Mapping[str, Any], baseline_items: Optional[Mapping[str, Mapping[str, Any]]] = None
+    ) -> str:
+        key = str(event.get("id", ""))
+        baseline = baseline_items.get(key) if baseline_items is not None else self._baseline_event(key)
         if baseline is None:
             return "New"
         if any(
@@ -6688,63 +5987,6 @@ class SettingsDialog(QDialog):
         ):
             self._clear_event_feedback()
 
-    def _attach_event_menu(
-        self,
-        tree: QTreeWidget,
-        item: QTreeWidgetItem,
-        row_widget: EventRowWidget,
-        event_id: str,
-        archived: bool,
-    ) -> None:
-        button = row_widget.overflow
-        if archived:
-            button.setText("Restore")
-            button.setIcon(QIcon())
-            button.setFixedWidth(76)
-            button.setToolTip("Restore event")
-            _set_accessibility(
-                button,
-                "Restore {}".format(item.data(0, EVENT_NAME_ROLE)),
-                "Restore this event to the Active tab.",
-            )
-            button.clicked.connect(
-                lambda: self._invoke_event_action(event_id, True, "archive")
-            )
-            return
-        button.setToolTip("Event actions")
-        _set_accessibility(
-            button,
-            "Actions for {}".format(item.data(0, EVENT_NAME_ROLE)),
-            (
-                "Restore or permanently delete this event."
-                if archived
-                else "Edit, archive, or delete this event."
-            ),
-        )
-
-        def open_menu() -> None:
-            tree.setCurrentItem(item)
-            menu = QMenu(button)
-            edit_action = None if archived else menu.addAction("Edit")
-            archive_action = menu.addAction("Restore" if archived else "Archive")
-            menu.addSeparator()
-            delete_action = menu.addAction(
-                "Delete permanently" if archived else "Delete"
-            )
-            if edit_action is not None:
-                edit_action.triggered.connect(
-                    lambda: self._invoke_event_action(event_id, archived, "edit")
-                )
-            archive_action.triggered.connect(
-                lambda: self._invoke_event_action(event_id, archived, "archive")
-            )
-            delete_action.triggered.connect(
-                lambda: self._invoke_event_action(event_id, archived, "delete")
-            )
-            menu.exec(button.mapToGlobal(QPoint(0, button.height())))
-
-        button.clicked.connect(open_menu)
-
     def _invoke_event_action(self, event_id: str, archived: bool, action: str) -> None:
         if self._saving:
             return
@@ -6768,85 +6010,38 @@ class SettingsDialog(QDialog):
                 return True
         return False
 
-    def _fit_event_empty_copy(self) -> None:
-        if not hasattr(self, "event_empty_copy"):
-            return
-        label = self.event_empty_copy
-        width = max(1, min(label.width(), label.sizeHint().width()))
-        label.setMinimumHeight(max(label.fontMetrics().height(), label.heightForWidth(width)))
-
     def _update_event_actions(self, *_args: object) -> None:
         archived = self.event_tabs.currentIndex() == 1
-        current_tree = self.archived_events if archived else self.active_events
-        row_count = current_tree.topLevelItemCount()
-        current_tree.setVisible(row_count > 0)
-        tab_bar = self.event_tabs.tabBar()
-        tab_bar.ensurePolished()
-        tab_bar.updateGeometry()
-        tab_height = max(
-            EVENT_TAB_STRIP_MIN_HEIGHT,
-            tab_bar.sizeHint().height(),
-            tab_bar.minimumSizeHint().height(),
-            tab_bar.fontMetrics().lineSpacing()
-            + EVENT_TAB_FONT_VERTICAL_PADDING,
-        )
-        row_widget = (
-            current_tree.itemWidget(current_tree.topLevelItem(0), 0)
-            if row_count
-            else None
-        )
-        list_height = (
-            (min(5, row_count) * _event_row_target_height(current_tree, row_widget))
-            + 8
-            if row_count
-            else 0
-        )
-        panel_height = (
-            tab_height + list_height + EVENT_TAB_PANEL_VERTICAL_CHROME
-        )
-        self.event_tabs.setMinimumHeight(panel_height)
-        self.event_tabs.setMaximumHeight(panel_height)
-        query = self.event_search.text().strip()
-        if query:
+        tree = self.archived_events if archived else self.active_events
+        count = int(tree.property("matchingRows") or 0)
+        self.active_events.setVisible(count > 0 and not archived)
+        self.archived_events.setVisible(count > 0 and archived)
+        self.event_summary.setVisible(count > 0)
+        self.event_rule.setVisible(count > 0)
+        self.event_empty_state.setVisible(count == 0)
+        query = bool(self.event_search.text().strip())
+        if count:
+            category = "ARCHIVED" if archived else "UPCOMING"
+            self.event_period.setText(tree.property("period") or category)
             self.event_result_summary.setText(
-                "{} matching event{}".format(row_count, "" if row_count == 1 else "s")
+                f"{count} {'matching ' if query else ''}event{'s' if count != 1 else ''}"
             )
+        elif query:
+            self.event_empty_title.setText("No matching events")
+            self.event_empty_copy.setText("Try another name or date.")
+        elif archived:
+            self.event_empty_title.setText("No archived events")
+            self.event_empty_copy.setText("Past events and dates you archive will appear here.")
         else:
-            self.event_result_summary.clear()
-        if row_count == 0:
-            kind = "archived" if archived else "active"
-            if query:
-                self.event_empty_title.setText("No events match “{}”.".format(query))
-                self.event_empty_copy.setText(
-                    "Clear the search or try another term."
-                )
-                self.event_empty_clear.show()
-                self.event_empty_add.hide()
-            elif not self.staged["events"]["items"]:
-                self.event_empty_title.setText("No events yet")
-                self.event_empty_copy.setText(
-                    "Add an event to show it on the calendar."
-                )
-                self.event_empty_clear.hide()
-                self.event_empty_add.show()
-            else:
-                self.event_empty_title.setText("No {} events".format(kind))
-                self.event_empty_copy.setText(
-                    "{} events will appear here.".format(kind.capitalize())
-                )
-                self.event_empty_clear.hide()
-                self.event_empty_add.hide()
-            self._fit_event_empty_copy()
-            self.event_empty_state.show()
-        else:
-            self.event_empty_state.hide()
-        has_events = bool(self.staged["events"]["items"])
-        self.event_toolbar_add.setVisible(has_events)
-        self._fit_header_height()
-        self._event_selection_changed()
+            self.event_empty_title.setText("No upcoming events")
+            self.event_empty_copy.setText("Add a date to mark it on your study calendar.")
+        self.event_empty_clear.setVisible(query)
+        self.event_empty_add.setVisible(not query and not archived)
+        self.event_toolbar_add.setVisible(bool(count or archived or query))
 
     def _select_event_date(self, selected_date: str) -> None:
         self.selected_event_date = selected_date
+        self.event_search.clear()
         display_date = _display_date(selected_date)
         self.event_date_context.setText("Selected date · {}".format(display_date))
         self.event_date_context.show()
@@ -6874,6 +6069,7 @@ class SettingsDialog(QDialog):
         if dialog.exec_window_modal() != QDialog.DialogCode.Accepted: return
         name, event_date = dialog.values()
         self.selected_event_date = event_date
+        self.event_search.clear()
         event_id = "event-{}".format(time.time_ns())
         self.staged["events"]["items"].append({"id": event_id, "name": name, "date": event_date, "archived": False, "created_at": datetime.now().astimezone().isoformat(timespec="seconds"), "archived_at": ""})
         self._refresh_event_lists(select_event_id=event_id, select_archived=False)
@@ -6934,18 +6130,7 @@ class SettingsDialog(QDialog):
             select_archived=bool(event["archived"]),
         )
         action = "Archived" if event["archived"] else "Restored"
-        destination = "Archived" if event["archived"] else "Active"
-        archive_changed = baseline is None or bool(event["archived"]) != bool(
-            baseline.get("archived")
-        )
-        self._set_event_feedback(
-            "{} ‘{}’. Moved to {}. Save to keep this change.".format(
-                action,
-                event["name"],
-                destination,
-            ),
-            change_active=archive_changed,
-        )
+        self._clear_event_feedback()
         self.undo_message.setText("{} ‘{}’.".format(action, event["name"]))
         self.undo_toast.show()
 
@@ -6988,13 +6173,16 @@ class SettingsDialog(QDialog):
         )
         if target is None:
             return
-        change_active = self._baseline_event(event_id) is not None
-        self.staged["events"]["items"].remove(target)
+        items = self.staged["events"]["items"]
+        index = items.index(target)
+        self._clear_undo_state()
+        self._clear_event_feedback()
+        # Keep only this event. Restoring the entire draft would also undo
+        # subsequent edits elsewhere in the settings window.
+        self._undo_record = {"kind": "event_delete", "event": items.pop(index), "index": index}
         self._refresh_event_lists()
-        self._set_event_feedback(
-            "Deleted ‘{}’. Save to keep this change.".format(name),
-            change_active=change_active,
-        )
+        self.undo_message.setText("Deleted ‘{}’.".format(name))
+        self.undo_toast.show()
 
     def _set_event_feedback(
         self,
@@ -7006,12 +6194,14 @@ class SettingsDialog(QDialog):
             self._clear_event_feedback()
             return
         self.event_action_feedback.setText(message)
+        self.event_action_feedback.show()
         self.event_action_feedback.setAccessibleName(message)
         self.event_action_feedback.setAccessibleDescription(message)
 
     def _clear_event_feedback(self) -> None:
         if not hasattr(self, "event_action_feedback"):
             return
+        self.event_action_feedback.hide()
         self.event_action_feedback.clear()
         self.event_action_feedback.setAccessibleName("Event action confirmation")
         self.event_action_feedback.setAccessibleDescription("")
@@ -7023,11 +6213,12 @@ class SettingsDialog(QDialog):
     def _update_quote_detail(self, *_args: object) -> None:
         self.quote_list.viewport().update()
         self._update_bible_appearance_preview()
+        self._update_quote_actions()
 
     def _quote_search_changed(self, *_args: object) -> None:
-        self._refresh_quote_list()
+        self._refresh_quote_list(filter_only=True)
 
-    def _refresh_quote_list(self, *_args: object) -> None:
+    def _refresh_quote_list(self, *_args: object, filter_only: bool = False) -> None:
         pending_index = self._pending_manual_quote_index
         pending_is_valid = bool(
             self.pending_manual_quote is not None
@@ -7049,6 +6240,8 @@ class SettingsDialog(QDialog):
             self.pending_manual_quote or "",
             self._pending_manual_quote_index,
         )
+        if selected is None and self._saved_current_quote in self.quotes:
+            selected = self.quotes.index(self._saved_current_quote)
         target = self.quote_model.model_index_for_source(selected)
         if not target.isValid() and self.quote_model.rowCount() > 0:
             target = self.quote_model.index(0, 0)
@@ -7059,59 +6252,44 @@ class SettingsDialog(QDialog):
             if needle
             else "{} {}".format(len(self.quotes), "verse" if len(self.quotes) == 1 else "verses")
         )
+        self.quote_list.setVisible(total > 0)
+        self.no_quotes.setVisible(total == 0)
+        self._fit_quote_list()
         self._update_quote_detail()
-        self._update_quote_actions()
-        self._settings_changed()
+        if not filter_only:
+            self._settings_changed()
 
     def _fit_quote_list(self) -> None:
-        self.quote_list.setMinimumHeight(68)
-        self.quote_list.setMaximumHeight(16777215)
-        self.quote_list.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Expanding,
-        )
+        count = self.quote_model.rowCount()
+        if count:
+            self.quote_list.setFixedHeight(max(1, self.quote_list.sizeHintForRow(0)) * min(2, count) + 2)
 
-    def _open_quote_menu_for_model(
-        self,
-        index: QModelIndex,
-        global_point: QPoint,
-    ) -> None:
+    def _show_quote_actions(self) -> None:
+        point = self.quote_more.mapToGlobal(QPoint(0, self.quote_more.height()))
+        self._open_quote_menu_for_model(self.quote_list.currentIndex(), point)
+
+    def _open_quote_menu_for_model(self, index: QModelIndex, global_point: QPoint) -> None:
         if self._saving:
             return
         self.quote_list.setCurrentIndex(index)
-
-        def invoke(action: str) -> None:
-            if action == "current":
-                self._stage_selected_manual_quote()
-            elif action == "edit":
-                self._edit_quote()
-            elif action == "duplicate":
-                self._duplicate_quote()
-            elif action == "delete":
-                self._delete_quote()
-
+        selected = self._selected_quote_index() is not None
         menu = QMenu(self.quote_list)
         menu.setAccessibleName("Verse actions")
-        current_action = menu.addAction("Use as current")
-        current_action.setEnabled(_combo_value(self.rotation, "daily") == "manual")
-        edit_action = menu.addAction("Edit")
-        duplicate_action = menu.addAction("Duplicate")
+        if _combo_value(self.rotation, "daily") == "manual":
+            menu.addAction("Use as current", self._stage_selected_manual_quote).setEnabled(selected)
+        menu.addAction("Edit verse", self._edit_quote).setEnabled(selected)
+        menu.addAction("Duplicate", self._duplicate_quote).setEnabled(selected and len(self.quotes) < 500)
+        menu.addAction("Delete", self._delete_quote).setEnabled(selected and len(self.quotes) > 1)
         menu.addSeparator()
-        delete_action = menu.addAction("Delete")
-        current_action.triggered.connect(lambda: invoke("current"))
-        edit_action.triggered.connect(lambda: invoke("edit"))
-        duplicate_action.triggered.connect(lambda: invoke("duplicate"))
-        delete_action.triggered.connect(lambda: invoke("delete"))
+        menu.addAction("Export library as JSON", self._export_quotes).setEnabled(bool(self.quotes))
         menu.exec(global_point)
+        menu.deleteLater()
 
     def _update_quote_actions(self) -> None:
         selected = self._selected_quote_index() is not None
         under_limit = len(self.quotes) < 500
         self.quote_add.setEnabled(under_limit)
         self.quote_edit.setEnabled(selected)
-        self.quote_duplicate.setEnabled(selected and under_limit)
-        self.quote_delete.setEnabled(selected and len(self.quotes) > 1)
-        self.quote_export.setEnabled(bool(self.quotes))
         manual = _combo_value(self.rotation, "daily") == "manual"
         if not manual and self.pending_manual_quote is not None:
             selected_index = self._selected_quote_index()
@@ -7129,7 +6307,9 @@ class SettingsDialog(QDialog):
             )
             if not self._building:
                 self._update_dirty_state()
+        self.quote_use_current.setVisible(manual)
         self.quote_use_current.setEnabled(selected and manual)
+        self.quote_current_feedback.setVisible(manual)
         if self.pending_manual_quote is not None:
             self.quote_current_feedback.setText("Selected verse will become current when you Save changes.")
         elif not manual:
@@ -7159,8 +6339,13 @@ class SettingsDialog(QDialog):
             return
         dialog = TextEditDialog("Add verse", "", self)
         if dialog.exec_window_modal() != QDialog.DialogCode.Accepted or not dialog.value(): return
-        if len(self.quotes) >= 500: QMessageBox.warning(self, "Verse limit", "The bundled NLT library is limited to 500 quoted verses."); return
-        self.quotes.append(dialog.value()); self._refresh_quote_list()
+        if len(self.quotes) >= 500:
+            QMessageBox.warning(self, "Verse limit", "The library is limited to 500 entries.")
+            return
+        self.quote_search.clear()
+        self.quotes.append(dialog.value())
+        self._refresh_quote_list()
+        self.quote_list.setCurrentIndex(self.quote_model.model_index_for_source(len(self.quotes) - 1))
 
     def _edit_quote(self) -> None:
         if self._saving:
@@ -7169,9 +6354,17 @@ class SettingsDialog(QDialog):
         if index is None: return
         dialog = TextEditDialog("Edit verse", self.quotes[index], self)
         if dialog.exec_window_modal() == QDialog.DialogCode.Accepted and dialog.value():
+            previous = self.quotes[index]
             self.quotes[index] = dialog.value()
-            if self._pending_manual_quote_index == index:
-                self.pending_manual_quote = dialog.value()
+            editing_current = (
+                self.pending_manual_quote is None
+                and previous == self._saved_current_quote
+                and self.quotes[index] != previous
+                and _combo_value(self.rotation, "daily") == "manual"
+            )
+            if self._pending_manual_quote_index == index or editing_current:
+                self.pending_manual_quote = self.quotes[index]
+                self._pending_manual_quote_index = index
             self._refresh_quote_list()
 
     def _duplicate_quote(self) -> None:
@@ -7267,11 +6460,13 @@ class SettingsDialog(QDialog):
             )
         except OSError as exc:
             self._last_export_error = str(exc).strip() or "The export file could not be written."
+            self.export_feedback.show()
             self.export_feedback.setText(
                 "Could not export verse library edits. Your settings changes were not affected."
             )
             self.export_feedback.setProperty("state", "error")
             self.export_copy_error.show()
+            self.quote_current_feedback.show()
             self.quote_current_feedback.setText(
                 "Could not export verse library edits. Your settings changes were not affected."
             )
@@ -7279,12 +6474,14 @@ class SettingsDialog(QDialog):
             self._export_feedback_timer.start()
             return
         self._last_export_error = ""
+        self.export_feedback.show()
         self.export_feedback.setProperty("state", "success")
         self.export_feedback.setText(
             "Verse library edits exported to {}.".format(path)
         )
         self.export_copy_error.hide()
         self.quote_export_error.hide()
+        self.quote_current_feedback.show()
         self.quote_current_feedback.setText(
             "Exported verse library edits to {}.".format(path)
         )
@@ -7306,6 +6503,7 @@ class SettingsDialog(QDialog):
 
     def _clear_export_feedback(self) -> None:
         self.export_feedback.clear()
+        self.export_feedback.hide()
         self.export_feedback.setProperty("state", "")
         self.export_copy_error.hide()
         self.quote_export_error.hide()
@@ -7353,7 +6551,6 @@ class SettingsDialog(QDialog):
             "deck_search": self.deck_search.text(),
             "quote_search": self.quote_search.text(),
             "bible_view": self.bible_view_tabs.currentIndex(),
-            "bible_display_scroll": self.bible_display_scroll.verticalScrollBar().value(),
             "event_tab": self.event_tabs.currentIndex(),
             "event_id": str(event.get("id", "")) if event is not None else "",
             "event_archived": bool(event.get("archived")) if event is not None else False,
@@ -7381,7 +6578,6 @@ class SettingsDialog(QDialog):
             if isinstance(widget, QLineEdit) and isinstance(value, str):
                 widget.setText(value)
         self.bible_view_tabs.setCurrentIndex(int(state.get("bible_view", 0)))
-        self.bible_display_scroll.verticalScrollBar().setValue(int(state.get("bible_display_scroll", 0)))
         section = str(state.get("section", self.current_section))
         if section in self.page_indices:
             self._show_section(section)
@@ -7462,8 +6658,6 @@ class SettingsDialog(QDialog):
                 self._set_bible_view("display")
             page_index = self.page_indices.get(section)
             scroll = self.stack.widget(page_index) if page_index is not None else None
-            if section == "bible_verse":
-                scroll = self.bible_display_scroll
 
             def reveal(
                 target: QWidget = control,

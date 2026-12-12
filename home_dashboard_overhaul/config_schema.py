@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from functools import lru_cache
+from collections.abc import Mapping, MutableMapping
 from datetime import date, datetime
 import hashlib
 import json
 from pathlib import Path
 import re
-from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Tuple
+from typing import Any, Dict, Iterable, List, Tuple
 
 from .themes import (
     DEFAULT_CUSTOM_BIBLE_COLOR,
@@ -36,19 +38,44 @@ def _read_json(path: Path) -> Dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def default_config() -> Dict[str, Any]:
-    defaults = _read_json(DEFAULT_CONFIG_PATH)
-    defaults.setdefault("bible", {})["quotes"] = load_default_quotes(DEFAULT_VERSES_PATH)
+def _file_revision(path: Path) -> tuple[Path, int, int]:
+    try:
+        stat = path.stat()
+    except OSError:
+        return path, -1, -1
+    return path, stat.st_mtime_ns, stat.st_size
+
+
+@lru_cache(maxsize=1)
+def _load_defaults(
+    config: tuple[Path, int, int], verses: tuple[Path, int, int]
+) -> Dict[str, Any]:
+    defaults = _read_json(config[0])
+    defaults.setdefault("bible", {})["quotes"] = load_default_quotes(verses[0])
     return defaults
 
 
+def _defaults() -> Dict[str, Any]:
+    # These packaged files rarely change. Keep the cached objects private.
+    return _load_defaults(_file_revision(DEFAULT_CONFIG_PATH), _file_revision(DEFAULT_VERSES_PATH))
+
+
+def default_config() -> Dict[str, Any]:
+    return deepcopy(_defaults())
+
+
 def _deep_merge(defaults: Mapping[str, Any], raw: Mapping[str, Any]) -> Dict[str, Any]:
-    result: Dict[str, Any] = deepcopy(dict(raw))
+    """Copy each subtree once and recover malformed sections without losing other settings."""
+    result = {}
+    for key, value in raw.items():
+        default = defaults.get(key)
+        if isinstance(default, Mapping):
+            result[key] = _deep_merge(default, value) if isinstance(value, Mapping) else deepcopy(default)
+        else:
+            result[key] = deepcopy(value)
     for key, default in defaults.items():
         if key not in result:
             result[key] = deepcopy(default)
-        elif isinstance(default, Mapping) and isinstance(result[key], Mapping):
-            result[key] = _deep_merge(default, result[key])
     return result
 
 
@@ -88,8 +115,8 @@ def _text(value: object, default: str, maximum: int) -> str:
 
 
 def _font_family(value: object) -> str:
-    candidate = _text(value, "Georgia, serif", 120)
-    return "Georgia, serif" if any(char in candidate for char in '<>;"\'') else candidate
+    candidate = _text(value, "Source Serif 4, Georgia, serif", 120)
+    return "Source Serif 4, Georgia, serif" if any(char in candidate for char in '<>;"\'') else candidate
 
 
 def _date(value: object) -> str:
@@ -125,7 +152,7 @@ def _normalize_event(value: object, index: int) -> Dict[str, Any] | None:
 
 
 def normalize_config(raw: object) -> Dict[str, Any]:
-    defaults = default_config()
+    defaults = _defaults()
     source = raw if isinstance(raw, Mapping) else {}
     raw_introduced = source.get("introduced", {}) if isinstance(source, Mapping) else {}
     raw_introduced = raw_introduced if isinstance(raw_introduced, Mapping) else {}
@@ -181,11 +208,11 @@ def normalize_config(raw: object) -> Dict[str, Any]:
 
     heatmap = config["heatmap"]
     raw_view = raw_heatmap.get("calendar_view")
-    if raw_view in {"month", "year"}:
+    if raw_view in ("month", "year"):
         heatmap["calendar_view"] = str(raw_view)
     elif "calendar_view" in raw_heatmap:
         heatmap["calendar_view"] = "year"
-    elif raw_heatmap.get("calendar_mode") in {"year", "nine_months"}:
+    elif raw_heatmap.get("calendar_mode") in ("year", "nine_months"):
         # Both schema-1 display modes become the complete Year view.  The old
         # continuous nine-month mode is intentionally retired in schema 2.
         heatmap["calendar_view"] = "year"
@@ -216,13 +243,15 @@ def normalize_config(raw: object) -> Dict[str, Any]:
     heatmap.pop("heatmap_preset", None)
     raw_decks = heatmap.get("excluded_deck_ids", [])
     deck_ids: List[int] = []
+    seen_decks: set[int] = set()
     if isinstance(raw_decks, list):
         for raw_id in raw_decks:
             try:
                 deck_id = int(raw_id)
             except (TypeError, ValueError, OverflowError):
                 continue
-            if deck_id > 0 and deck_id not in deck_ids:
+            if deck_id > 0 and deck_id not in seen_decks:
+                seen_decks.add(deck_id)
                 deck_ids.append(deck_id)
     heatmap["excluded_deck_ids"] = deck_ids
 
@@ -275,16 +304,16 @@ def normalize_config(raw: object) -> Dict[str, Any]:
     bible = config["bible"]
     raw_quotes = bible.get("quotes", [])
     quotes = [value.strip() for value in raw_quotes if isinstance(value, str) and value.strip()] if isinstance(raw_quotes, list) else []
-    bible["quotes"] = quotes[:500] or defaults["bible"]["quotes"]
+    bible["quotes"] = quotes[:500] or list(defaults["bible"]["quotes"])
     color = bible.get("font_color")
     bible["font_color"] = (
-        color
+        color.strip()
         if isinstance(color, str) and HEX_COLOR_RE.fullmatch(color.strip())
         else DEFAULT_CUSTOM_BIBLE_COLOR
     )
     bible["font_family"] = _font_family(bible.get("font_family"))
     size = bible.get("font_size")
-    bible["font_size"] = size.lower() if isinstance(size, str) and FONT_SIZE_RE.fullmatch(size.lower()) else "28px"
+    bible["font_size"] = size.lower() if isinstance(size, str) and FONT_SIZE_RE.fullmatch(size.lower()) else "18px"
     bible["theme_aware_color"] = _bool(bible.get("theme_aware_color"), True)
     bible["rotation_mode"] = _choice(bible.get("rotation_mode"), {"every render", "daily", "manual"}, "daily")
 

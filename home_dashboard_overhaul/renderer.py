@@ -18,7 +18,6 @@ from .models import (
     DayInsight,
     EventItem,
     LastSevenDaysStats,
-    LongTermStats,
     QueueStats,
     RateMetric,
     RateStatus,
@@ -57,27 +56,26 @@ def _escape(value: object) -> str:
     return html.escape(str(value), quote=True)
 
 
-def _duration(seconds: float) -> str:
+def _duration(seconds: float, *, compact: bool = False) -> str:
+    """Round the total before splitting hours so minutes cannot reach 60."""
     seconds = max(0.0, float(seconds))
-    if 0 < seconds < 60:
-        return "{} sec".format(round(seconds))
+    if seconds and seconds < 59.5:
+        whole_seconds = max(1, int(seconds + 0.5))
+        return f"{whole_seconds}s" if compact else f"{whole_seconds} sec"
+
     minutes = seconds / 60.0
-    if minutes < 60:
-        return "{} min".format("{:.1f}".format(minutes).rstrip("0").rstrip("."))
-    hours = int(minutes // 60)
-    remainder = round(minutes % 60)
-    return "{} hr {} min".format(hours, remainder) if remainder else "{} hr".format(hours)
+    if not compact and round(minutes, 1) < 60:
+        return f"{round(minutes, 1):g} min"
+    hours, remainder = divmod(int(minutes + 0.5), 60)
+    if not hours:
+        return f"{remainder}m"
+    if compact:
+        return f"{hours}h {remainder}m" if remainder else f"{hours}h"
+    return f"{hours} hr {remainder} min" if remainder else f"{hours} hr"
 
 
 def _duration_compact(seconds: float) -> str:
-    seconds = max(0.0, float(seconds))
-    if 0 < seconds < 60:
-        return "{}s".format(round(seconds))
-    minutes = max(0, round(seconds / 60.0))
-    if minutes < 60:
-        return "{}m".format(minutes)
-    hours, remainder = divmod(minutes, 60)
-    return "{}h {}m".format(hours, remainder) if remainder else "{}h".format(hours)
+    return _duration(seconds, compact=True)
 
 
 def _clock_time(value: datetime) -> str:
@@ -161,7 +159,6 @@ def _style(config: Mapping[str, Any], anki_dark: bool) -> str:
     theme = _resolved_theme(config, anki_dark)
 
     glass = theme["theme_name"] == "Sapphire Glass"
-    high_contrast = theme["theme_name"] == "High Contrast"
     safe_opacity = max(94, min(100, int(appearance.get("opacity", 96)))) / 100
     blur = max(0, min(16, int(appearance.get("blur", 12)))) if glass else 0
     if glass:
@@ -172,14 +169,18 @@ def _style(config: Mapping[str, Any], anki_dark: bool) -> str:
             )
         else:
             card_background = rgba_color(theme["ui_surface_1"], safe_opacity)
-    elif high_contrast:
-        card_background = theme["ui_surface_1"]
     else:
-        card_background = rgba_color(theme["ui_surface_1"], safe_opacity)
+        card_background = theme["ui_surface_1"]
     declarations = {
         "--ui-card-background": card_background,
+        "--hdo-reading-fade": (
+            "linear-gradient(90deg, {} 0%, {} 38%, {} 60%, transparent 85%)".format(
+                theme["ui_reading"], rgba_color(theme["ui_reading"], .97),
+                rgba_color(theme["ui_reading"], .62),
+            )
+        ),
         "--hdo-card-backdrop-filter": "blur({}px) saturate(1.08)".format(blur) if blur else "none",
-        "--hdo-card-surface-opacity": "{:.2f}".format(1.0 if high_contrast else safe_opacity),
+        "--hdo-card-surface-opacity": "{:.2f}".format(safe_opacity if glass else 1.0),
         "--hdo-target-size": "{}px".format(INTERACTION_TARGET_MIN_PX),
         "--hdo-control-visual": "{}px".format(VISUAL_CHROME_PX),
         "--hdo-focus-ring": "{}px".format(FOCUS_RING_PX),
@@ -244,78 +245,40 @@ def _metric(
     modifier: str = "",
     *,
     semantic: str = "",
-    semantic_value: int | float | None = None,
-    color_when_zero: bool = False,
-    unavailable: bool = False,
-    compact_value: object | None = None,
+    compact_value: str | None = None,
 ) -> str:
     classes = [modifier] if modifier else []
-    if metric_key in {"queue.eta", "long_term.longest_streak"}:
+    if metric_key == "long_term.longest_streak":
         classes.append("hdo-metric-divider")
-    if metric_key in {"today.answers", "last_seven_days.cards_studied", "long_term.lifetime_cards_studied"}:
+    if metric_key in {"last_seven_days.cards_studied", "long_term.lifetime_cards_studied"}:
         classes.append("hdo-metric-headline")
-    if (
-        semantic
-        and not unavailable
-        and semantic_value is not None
-        and (semantic_value > 0 or (color_when_zero and semantic_value == 0))
-    ):
-        classes.append("hdo-value--{}".format(semantic))
-    if unavailable:
+    if value == UNAVAILABLE_TEXT:
         classes.append("is-unavailable")
-    semantic_attr = ' data-hdo-semantic="{}"'.format(_escape(semantic)) if semantic else ""
-    rendered_value = _escape(value)
-    compact_attr = ""
+    descriptions = {
+        "last_seven_days.average_cards_per_day": "Average across all seven days, including days with no reviews.",
+        "long_term.average_reviews_per_active_day": "Average across days with recorded study activity.",
+    }
+    title = descriptions.get(metric_key)
+    rendered = _escape(value)
     if compact_value is not None:
-        rendered_value = (
-            '<span class="hdo-value-wide">{}</span>'
-            '<span class="hdo-value-compact">{}</span>'
-        ).format(_escape(value), _escape(compact_value))
-        compact_attr = ' data-hdo-compact="true"'
+        rendered = (
+            f'<span class="hdo-value-wide">{rendered}</span>'
+            f'<span class="hdo-value-compact">{_escape(compact_value)}</span>'
+        )
+    attributes = f' data-hdo-semantic="{_escape(semantic)}"' if semantic else ""
+    description = f' title="{_escape(title)}"' if title else ""
     return (
-        '<div class="hdo-metric-row {}" data-hdo-primitive="{}"{}>'
-        '<dt{}>{}</dt><dd data-hdo-metric="{}"{}>{}</dd></div>'
-    ).format(
-        _escape(" ".join(classes)),
-        _dashboard_primitive("metric-row"),
-        semantic_attr,
-        (' title="Average across all seven study-day periods, including days with no reviews."' if metric_key == "last_seven_days.average_cards_per_day" else
-         ' title="Average across days with recorded study activity."' if metric_key == "long_term.average_reviews_per_active_day" else ""),
-        _escape(label),
-        _escape(metric_key),
-        compact_attr,
-        rendered_value,
+        f'<div class="hdo-metric-row {" ".join(classes)}" data-hdo-primitive="metric-row"{attributes}>'
+        f'<dt{description}>{_escape(label)}</dt><dd data-hdo-metric="{_escape(metric_key)}">{rendered}</dd></div>'
     )
 
 
-def _stats_group(
-    title: str,
-    group_id: str,
-    rows: Sequence[str],
-    lead: str = "",
-    heading_meta: str = "",
-) -> str:
-    if not rows and not lead:
-        return ""
-    card_class = {
-        "hdo-progress": "hdo-progress-card",
-        "hdo-session": "hdo-session-card",
-        "hdo-last-seven": "hdo-recent-card",
-        "hdo-all-time": "hdo-lifetime-card",
-    }.get(group_id, "")
+def _stats_group(title: str, group_id: str, rows: Sequence[str]) -> str:
+    card_class = "hdo-recent-card" if group_id == "hdo-last-seven" else "hdo-lifetime-card"
     return (
-        '<section class="hdo-statistics-card {}" data-hdo-primitive="{}" '
-        'aria-labelledby="{}-title"><header class="hdo-stat-card-header">'
-        '<h3 id="{}-title">{}</h3>{}</header>{}<dl>{}</dl></section>'
-    ).format(
-        _escape(card_class),
-        _dashboard_primitive("statistics-card"),
-        _escape(group_id),
-        _escape(group_id),
-        _escape(title),
-        heading_meta,
-        lead,
-        "".join(rows),
+        f'<section class="hdo-statistics-card {card_class}" data-hdo-primitive="statistics-card" '
+        f'aria-labelledby="{group_id}-title"><header class="hdo-stat-card-header">'
+        f'<h3 id="{group_id}-title">{_escape(title)}</h3></header><dl>{"".join(rows)}</dl></section>'
     )
 
 
@@ -382,85 +345,55 @@ def _progress_presentation(snapshot: DashboardSnapshot) -> _ProgressPresentation
 
 
 def _progress_group(snapshot: DashboardSnapshot) -> str:
+    """Render one daily workload and keep each value addressable for live updates."""
+    progress = _progress_presentation(snapshot)
+    session = _today_session_presentation(snapshot)
     queue_state = _facts_state(snapshot, "queue")
-    presentation = _progress_presentation(snapshot)
-    has_fill = presentation.fill_percent is not None
-    percent = presentation.fill_percent if has_fill else 0
-    heading_meta = (
-        '<span class="hdo-progress-status-chip" data-hdo-progress-chip '
-        'data-hdo-progress-state="{}"{}>{}</span>'
-    ).format(
-        _escape(presentation.state.value),
-        " hidden" if has_fill else "",
-        _escape(presentation.label),
+    queue = queue_state.value if queue_state.is_available else None
+    remaining = _format_count(queue.total) if queue else UNAVAILABLE_TEXT
+    workload = _format_count(progress.initial_cards_due) if progress.initial_cards_due is not None else UNAVAILABLE_TEXT
+    breakdown = "".join(
+        _metric(
+            label,
+            _format_count(getattr(queue, key)) if queue else UNAVAILABLE_TEXT,
+            "queue." + key,
+            semantic=key,
+        )
+        for label, key in (("New", "new"), ("Learning", "learning"), ("Reviews", "review"))
     )
-    lead = (
-        '<div class="hdo-progress-headline" data-hdo-progress-label '
-        'aria-label="{}"{}><span data-hdo-progress-number>{}%</span> '
-        '<span class="hdo-progress-caption">complete</span></div>'
-        '<div class="hdo-progress-track" data-hdo-progress-track '
-        'data-hdo-progress-state="{}" role="progressbar" aria-valuemin="0" '
-        'aria-valuemax="100" aria-valuenow="{}" aria-valuetext="{}"{} '
-        'style="--hdo-progress-percent:{}%">'
-        '<span class="hdo-progress-fill" data-hdo-progress-fill></span></div>'
-    ).format(
-        _escape(presentation.label),
-        "" if has_fill else " hidden",
-        percent,
-        _escape(presentation.state.value),
-        percent,
-        _escape(presentation.label),
-        "" if has_fill else " hidden",
-        percent,
+    session_rows = "".join((
+        _metric("Time spent", session["time_spent"], "today.time_spent", compact_value=session["time_spent_compact"]),
+        _metric("Pace", session["pace"], "today.pace"),
+        _metric("New cards", session["new_cards_studied"], "today.new_cards_studied"),
+        _metric("Buried", session["cards_buried"], "today.cards_buried"),
+    ))
+    has_fill = progress.fill_percent is not None
+    percent = progress.fill_percent or 0
+    show_ring = "" if has_fill else " hidden"
+    show_status = " hidden" if has_fill else ""
+    return (
+        '<section class="hdo-statistics-card hdo-progress-card" data-hdo-primitive="statistics-card" '
+        'aria-labelledby="hdo-progress-title"><header class="hdo-stat-card-header">'
+        '<h3 id="hdo-progress-title">Today’s progress</h3>'
+        '<div class="hdo-estimate"><span>Est. finish</span>'
+        f'<strong data-hdo-metric="queue.eta">{_escape(session["eta"])}</strong></div></header>'
+        '<div class="hdo-progress-overview">'
+        f'<span class="hdo-progress-status-chip" data-hdo-progress-chip data-hdo-progress-state="{progress.state.value}"'
+        f'{show_status}>{_escape(progress.label)}</span>'
+        f'<div class="hdo-progress-track{" is-empty" if not percent else ""}" data-hdo-progress-track '
+        f'data-hdo-progress-state="{progress.state.value}" role="progressbar" aria-label="Daily progress" '
+        f'aria-valuemin="0" aria-valuemax="100" aria-valuenow="{percent}" aria-valuetext="{_escape(progress.label)}" '
+        f'style="--hdo-progress-percent:{percent}%;--hdo-progress-angle:{percent * 3.6:g}deg"{show_ring}>'
+        '<span class="hdo-progress-fill" data-hdo-progress-fill></span>'
+        f'<span data-hdo-progress-label><span data-hdo-progress-number>{percent}%</span></span></div>'
+        '<div class="hdo-study-count"><div class="hdo-study-total">'
+        f'<strong data-hdo-metric="today.answers">{_escape(session["cards_studied"])}</strong> '
+        f'<span>of <span data-hdo-metric="progress.initial_cards_due">{workload}</span></span></div>'
+        '<span>Cards studied</span>'
+        f'<span class="hdo-remaining"><span data-hdo-metric="queue.total">{remaining}</span> remaining</span></div>'
+        f'<dl class="hdo-queue" aria-label="Remaining cards">{breakdown}</dl></div>'
+        f'<dl class="hdo-session" aria-label="Today’s session">{session_rows}</dl></section>'
     )
-    if queue_state.is_available:
-        queue: QueueStats = queue_state.value
-        new_remaining = max(0, int(queue.new))
-        learning_remaining = max(0, int(queue.learning))
-        review_remaining = max(0, int(queue.review))
-        remaining = new_remaining + learning_remaining + review_remaining
-        rows = [
-            _metric(
-                "Initial cards due",
-                _format_count(presentation.initial_cards_due),
-                "progress.initial_cards_due",
-                unavailable=presentation.initial_cards_due is None,
-            ),
-            _metric("Total remaining", _format_count(remaining), "queue.total"),
-            _metric("New remaining", _format_count(new_remaining), "queue.new", semantic="new", semantic_value=new_remaining),
-            _metric(
-                "Learning remaining",
-                _format_count(learning_remaining),
-                "queue.learning",
-                semantic="learning",
-                semantic_value=learning_remaining,
-                color_when_zero=True,
-            ),
-            _metric(
-                "Reviews remaining",
-                _format_count(review_remaining),
-                "queue.review",
-                semantic="review",
-                semantic_value=review_remaining,
-                color_when_zero=True,
-            ),
-        ]
-    else:
-        rows = [_metric(
-            "Initial cards due",
-            UNAVAILABLE_TEXT,
-            "progress.initial_cards_due",
-            unavailable=True,
-        )] + [
-            _metric(label, UNAVAILABLE_TEXT, key, semantic=semantic, unavailable=True)
-            for label, key, semantic in (
-                ("Total remaining", "queue.total", ""),
-                ("New remaining", "queue.new", "new"),
-                ("Learning remaining", "queue.learning", "learning"),
-                ("Reviews remaining", "queue.review", "review"),
-            )
-        ]
-    return _stats_group("Today’s Progress", "hdo-progress", rows, lead, heading_meta)
 
 
 def _today_session_presentation(snapshot: DashboardSnapshot) -> dict[str, str]:
@@ -485,7 +418,7 @@ def _today_session_presentation(snapshot: DashboardSnapshot) -> dict[str, str]:
         pace = (
             "{:.1f} cards/min".format(stats.pace_value)
             if stats.pace_unit == "cards_per_minute"
-            else "{:.1f} sec/card".format(stats.pace_value)
+            else "{:.1f} s/card".format(stats.pace_value)
         )
     else:
         pace = UNAVAILABLE_TEXT
@@ -505,53 +438,6 @@ def _today_session_presentation(snapshot: DashboardSnapshot) -> dict[str, str]:
         "pace": pace,
         "eta": eta,
     }
-
-
-def _today_session_group(snapshot: DashboardSnapshot) -> str:
-    state = _facts_state(snapshot, "today")
-    buried_state = _facts_state(snapshot, "buried")
-    presentation = _today_session_presentation(snapshot)
-    new_count = max(0, int(state.value.new_cards_studied)) if state.is_available else None
-    buried_total = None
-    if buried_state.is_available:
-        buried_total = sum(
-            max(0, int(value))
-            for value in (
-                buried_state.value.new,
-                buried_state.value.learning,
-                buried_state.value.review,
-            )
-        )
-    unavailable = not state.is_available
-    rows = [
-        _metric("Cards studied", presentation["cards_studied"], "today.answers", unavailable=unavailable),
-        _metric(
-            "New cards studied",
-            presentation["new_cards_studied"],
-            "today.new_cards_studied",
-            semantic="new",
-            semantic_value=new_count,
-            unavailable=unavailable,
-        ),
-        _metric(
-            "Cards buried",
-            presentation["cards_buried"],
-            "today.cards_buried",
-            semantic="buried",
-            semantic_value=buried_total,
-            unavailable=not buried_state.is_available,
-        ),
-        _metric(
-            "Time spent",
-            presentation["time_spent"],
-            "today.time_spent",
-            unavailable=unavailable,
-            compact_value=presentation["time_spent_compact"],
-        ),
-        _metric("Pace", presentation["pace"], "today.pace", unavailable=presentation["pace"] == UNAVAILABLE_TEXT),
-        _metric("ETA", presentation["eta"], "queue.eta", "hdo-value--estimate", unavailable=presentation["eta"] == UNAVAILABLE_TEXT),
-    ]
-    return _stats_group("Today’s Session", "hdo-session", rows)
 
 
 def _rate_text(value: RateMetric) -> str:
@@ -586,124 +472,54 @@ def _last_seven_presentation(snapshot: DashboardSnapshot) -> dict[str, object]:
 
 def _last_seven_group(snapshot: DashboardSnapshot, target: int | None) -> str:
     state = _facts_state(snapshot, "last_seven_days")
+    stats = state.value if state.is_available else None
     presentation = _last_seven_presentation(snapshot)
-    if not state.is_available:
-        return _stats_group(
-            "Last 7 Days",
-            "hdo-last-seven",
-            [
-                _metric(label, UNAVAILABLE_TEXT, key, semantic=semantic, unavailable=True)
-                for label, key, semantic in (
-                    ("Cards studied", "last_seven_days.cards_studied", ""),
-                    ("Avg cards/day", "last_seven_days.average_cards_per_day", ""),
-                    ("Retention", "last_seven_days.retention", ""),
-                    ("New cards studied", "last_seven_days.new_cards_studied", "new"),
-                )
-            ] + [
-                _metric(
-                    "Time spent",
-                    presentation["time_spent"],
-                    "last_seven_days.time_spent",
-                    unavailable=True,
-                    compact_value=presentation["time_spent_compact"],
-                )
-            ],
-        )
-    stats: LastSevenDaysStats = state.value
     rows = [
-        _metric("Cards studied", _format_count(stats.cards_studied), "last_seven_days.cards_studied"),
-        _metric(
-            "Avg cards/day",
-            _format_count(presentation["average_cards_per_day"]),
-            "last_seven_days.average_cards_per_day",
-            unavailable=presentation["average_cards_per_day"] is None,
-        ),
+        _metric("cards", _format_count(stats.cards_studied) if stats else UNAVAILABLE_TEXT, "last_seven_days.cards_studied"),
+        _metric("Avg. cards/day", _format_count(presentation["average_cards_per_day"]) if stats else UNAVAILABLE_TEXT,
+                "last_seven_days.average_cards_per_day"),
+        _metric("Retention", _rate_text(stats.retention) if stats else UNAVAILABLE_TEXT,
+                "last_seven_days.retention", _retention_role(stats.retention, target) if stats else ""),
+        _metric("New cards", _format_count(stats.new_cards_studied) if stats else UNAVAILABLE_TEXT,
+                "last_seven_days.new_cards_studied"),
+        _metric("Time spent", presentation["time_spent"], "last_seven_days.time_spent",
+                compact_value=presentation["time_spent_compact"]),
     ]
-    retention = _rate_text(stats.retention)
-    rows.append(_metric(
-        "Retention",
-        retention,
-        "last_seven_days.retention",
-        _retention_role(stats.retention, target),
-        unavailable=retention == UNAVAILABLE_TEXT,
-    ))
-    rows.append(_metric(
-        "New cards studied",
-        _format_count(stats.new_cards_studied),
-        "last_seven_days.new_cards_studied",
-        semantic="new",
-        semantic_value=stats.new_cards_studied,
-    ))
-    rows.append(_metric(
-        "Time spent",
-        presentation["time_spent"],
-        "last_seven_days.time_spent",
-        unavailable=False,
-        compact_value=presentation["time_spent_compact"],
-    ))
-    return _stats_group("Last 7 Days", "hdo-last-seven", rows)
+    return _stats_group("Last 7 days", "hdo-last-seven", rows)
 
 
-def _all_time_group(snapshot: DashboardSnapshot, _target: int | None, *, show_current_streak: bool = True) -> str:
+def _all_time_group(snapshot: DashboardSnapshot, target: int | None) -> str:
     state = _facts_state(snapshot, "long_term")
-    if not state.is_available:
-        return _stats_group(
-            "All Time",
-            "hdo-all-time",
-            [
-                _metric(label, UNAVAILABLE_TEXT, key, unavailable=True)
-                for label, key in (
-                    ("Cards studied", "long_term.lifetime_cards_studied"),
-                    ("Avg cards/day", "long_term.average_reviews_per_active_day"),
-                    ("Retention", "long_term.lifetime_retention"),
-                    ("Current streak", "long_term.current_streak"),
-                    ("Longest streak", "long_term.longest_streak"),
-                )
-                if show_current_streak or key != "long_term.current_streak"
-            ],
-        )
-    stats: LongTermStats = state.value
-    day_text = lambda count: "{} day{}".format(_format_count(count), "" if count == 1 else "s")
+    stats = state.value if state.is_available else None
+    longest = UNAVAILABLE_TEXT
+    if stats:
+        longest = "{} day{}".format(_format_count(stats.longest_streak), "" if stats.longest_streak == 1 else "s")
     rows = [
-        _metric("Cards studied", _format_count(stats.lifetime_cards_studied), "long_term.lifetime_cards_studied"),
-        _metric("Avg cards/day", _format_count(stats.average_reviews_per_active_day), "long_term.average_reviews_per_active_day"),
+        _metric("cards", _format_count(stats.lifetime_cards_studied) if stats else UNAVAILABLE_TEXT,
+                "long_term.lifetime_cards_studied"),
+        _metric("Per active day", _format_count(stats.average_reviews_per_active_day) if stats else UNAVAILABLE_TEXT,
+                "long_term.average_reviews_per_active_day"),
+        _metric("Retention", _rate_text(stats.lifetime_retention) if stats else UNAVAILABLE_TEXT,
+                "long_term.lifetime_retention", _retention_role(stats.lifetime_retention, target) if stats else ""),
+        _metric("Longest streak", longest, "long_term.longest_streak"),
     ]
-    retention = _rate_text(stats.lifetime_retention)
-    rows.append(_metric(
-        "Retention",
-        retention,
-        "long_term.lifetime_retention",
-        unavailable=retention == UNAVAILABLE_TEXT,
-    ))
-    if show_current_streak:
-        rows.append(_metric("Current streak", day_text(stats.current_streak), "long_term.current_streak"))
-    rows.append(_metric("Longest streak", day_text(stats.longest_streak), "long_term.longest_streak"))
-    return _stats_group("All Time", "hdo-all-time", rows)
+    return _stats_group("All time", "hdo-all-time", rows)
 
 
-def _current_streak(snapshot: DashboardSnapshot, config: Mapping[str, Any]) -> str:
+def _current_streak(snapshot: DashboardSnapshot) -> str:
     state = _facts_state(snapshot, "long_term")
     count = state.value.current_streak if state.is_available else None
-    value = _format_count(count) if count is not None else UNAVAILABLE_TEXT
-    unit = ("day" if count == 1 else "days") if count is not None else ""
+    value = _format_count(count) + "-day streak" if count is not None else "Streak unavailable"
     return (
-        '<div class="hdo-current-streak{}"{}>'
-        '<span class="hdo-streak-flame" aria-hidden="true"></span>'
-        '<dl><dt>Current streak</dt><dd data-hdo-metric="long_term.current_streak">'
-        '<span class="hdo-streak-number">{}</span> <span class="hdo-streak-unit">{}</span>'
-        '</dd></dl></div>'
-    ).format(
-        "" if state.is_available else " is-unavailable",
-        "" if state.is_available else ' title="Current streak unavailable"',
-        _escape(value), _escape(unit),
+        '<div class="hdo-current-streak"><span class="hdo-streak-flame" aria-hidden="true"></span>'
+        f'<span data-hdo-metric="long_term.current_streak">{_escape(value)}</span></div>'
     )
 
 
 def _metrics(snapshot: DashboardSnapshot, config: Mapping[str, Any]) -> str:
     target_value = config.get("study", {}).get("retention_target")
     target = int(target_value) if isinstance(target_value, (int, float)) else None
-    groups = [_progress_group(snapshot), _today_session_group(snapshot),
-              _last_seven_group(snapshot, target), _all_time_group(snapshot, target, show_current_streak=False)]
+    groups = [_progress_group(snapshot), _last_seven_group(snapshot, target), _all_time_group(snapshot, target)]
     return (
         '<section class="hdo-summary-metrics-grid" data-hdo-primitive="{}" '
         'aria-label="Study summary">{}</section>'
@@ -855,7 +671,6 @@ def dashboard_facts_payload(
     range_payload = calendar_range_payload(snapshot, selected or date.today().isoformat(), view, week_start)
     progress = _progress_presentation(snapshot)
     session = _today_session_presentation(snapshot)
-    session.pop("time_spent_compact", None)
     recent = _last_seven_presentation(snapshot)
     return {
         "activity": range_payload["activity"],
@@ -907,9 +722,9 @@ def _calendar_controls(config: Mapping[str, Any]) -> str:
         '<button type="button" data-hdo-view="month" aria-pressed="{}">Month</button>'
         '<button type="button" data-hdo-view="year" aria-pressed="{}">Year</button></div>'
         '<div class="hdo-period-controls" aria-label="Calendar period">'
-        '<button type="button" data-hdo-calendar="previous" aria-label="Previous period" title="Previous period">‹</button>'
+        '<button type="button" data-hdo-calendar="previous" aria-label="Previous period" title="Previous period"></button>'
         '<button type="button" data-hdo-calendar="today" title="Go to today">Today</button>'
-        '<button type="button" data-hdo-calendar="next" aria-label="Next period" title="Next period">›</button></div>'
+        '<button type="button" data-hdo-calendar="next" aria-label="Next period" title="Next period"></button></div>'
         '<button type="button" class="hdo-settings" data-hdo-command="calendar-settings" '
         'aria-label="Calendar settings" title="Calendar settings">'
         '<span class="hdo-settings-icon" aria-hidden="true"></span></button>'
@@ -924,7 +739,6 @@ def _calendar(
     facts_revision: int,
     last_updated_at: str,
     year_scroll_left: float | None,
-    footer_verse: str = "",
 ) -> str:
     payload = dashboard_facts_payload(
         snapshot,
@@ -948,17 +762,17 @@ def _calendar(
     event_summary = (
         '<div class="hdo-event-sections hdo-calendar-footer__event" data-hdo-context-event>'
         '<div class="hdo-event-rows" data-hdo-event-rows hidden></div>'
-        '<p class="hdo-event-empty" data-hdo-event-empty>No upcoming events</p>'
+        '<div class="hdo-event-empty" data-hdo-event-empty><span data-hdo-event-message>No upcoming events</span>'
+        '<span aria-hidden="true"> · </span><button type="button" data-hdo-add-event>Add event</button></div>'
         '</div>'
     )
     return (
         '<section class="hdo-card hdo-dashboard-panel hdo-calendar-card" data-hdo-primitive="{}" '
         'aria-labelledby="hdo-calendar-heading">'
-        '<header class="hdo-dashboard-header" data-hdo-primitive="{}"><div class="hdo-calendar-identity"><div>'
-        '<p class="hdo-eyebrow">Study Calendar</p><div class="hdo-calendar-title-line">'
-        '<h2 id="hdo-calendar-heading" data-hdo-calendar-title></h2>'
-        '<span class="hdo-refresh-status" data-hdo-refresh-status role="status" hidden></span></div>'
-        '</div>{}</div>{}</header>'
+        '<header class="hdo-dashboard-header" data-hdo-primitive="{}">'
+        '<div class="hdo-calendar-identity"><h2 id="hdo-calendar-heading" data-hdo-calendar-title></h2>'
+        '{}<span class="hdo-refresh-status" data-hdo-refresh-status role="status" hidden></span></div>'
+        '{}</header>'
         '<div class="hdo-calendar-shell" data-hdo-calendar-view="{}" aria-busy="false">'
         '<div class="hdo-calendar-body"><div class="hdo-month-weekdays" aria-hidden="true"></div>'
         '<div class="hdo-calendar-grid-frame"><div class="hdo-year-heatmap-content">'
@@ -969,21 +783,22 @@ def _calendar(
         '<div class="hdo-calendar-legend" aria-label="Calendar legend">'
         '<div class="hdo-legend-group hdo-legend-completion">'
         '<span class="hdo-legend-title">Completed reviews</span>'
-        '<span class="hdo-legend-endpoint">Low</span>'
+        '<span class="hdo-legend-endpoint">Less</span>'
         '<span class="hdo-legend-scale hdo-completion-legend" aria-hidden="true">'
         '<i data-level="0"></i><i data-level="1"></i><i data-level="2"></i>'
         '<i data-level="3"></i><i data-level="4"></i><i data-level="5"></i>'
-        '</span><span class="hdo-legend-endpoint">High</span></div>{}{}</div>'
-        '<div class="hdo-calendar-footer-content" data-hdo-footer-verse="{}">'
+        '</span><span class="hdo-legend-endpoint">More</span></div>{}'
+        '<div class="hdo-legend-group hdo-legend-today"><i aria-hidden="true"></i>Today</div>{}</div>'
+        '<div class="hdo-calendar-footer-content">'
         '<div class="hdo-calendar-context hdo-calendar-context-bar" data-hdo-has-event="false" aria-live="polite">'
         '<div class="hdo-calendar-date-group">'
         '<div class="hdo-selected-date-line hdo-calendar-footer__date-context">'
-        '<span class="hdo-date-state-chip" data-hdo-date-state>Today</span>'
-        '<time data-hdo-context-date></time></div>'
+        '<time data-hdo-context-date></time>'
+        '<span class="hdo-date-state-chip" data-hdo-date-state>Today</span></div>{}</div>'
         '<div class="hdo-context-actions hdo-calendar-footer__actions">'
         '<button type="button" class="hdo-context-action hdo-calendar-card-action hdo-context-action--primary" data-hdo-primary-action hidden></button>'
         '<button type="button" class="hdo-context-action" data-hdo-most-missed hidden>Most missed</button>'
-        '</div></div>{}</div>{}</div></footer>'
+        '</div></div></div></footer>'
         '<div id="hdo-calendar-tooltip" class="hdo-calendar-tooltip" role="tooltip" hidden>'
         '<h3 data-hdo-tooltip-heading></h3><dl data-hdo-tooltip-rows></dl></div>'
         '<p class="hdo-visually-hidden" role="status" aria-live="polite" data-hdo-calendar-status></p>'
@@ -992,15 +807,13 @@ def _calendar(
     ).format(
         _dashboard_primitive("dashboard-panel"),
         _dashboard_primitive("dashboard-header"),
-        _current_streak(snapshot, config),
+        _current_streak(snapshot),
         _calendar_controls(config),
         _escape(config.get("heatmap", {}).get("calendar_view", "year")),
         _dashboard_primitive("calendar-context-bar"),
         due_legend,
         event_legend,
-        "true" if footer_verse else "false",
         event_summary,
-        footer_verse,
         _safe_json(payload),
     )
 
@@ -1008,47 +821,32 @@ def _calendar(
 def _bible(snapshot: DashboardSnapshot, config: Mapping[str, Any]) -> str:
     bible = config["bible"]
     custom_color = "" if bible.get("theme_aware_color", True) else "color:{};".format(_escape(bible.get("font_color", "")))
-    raw_size = str(bible.get("font_size", "28px"))
-    try:
-        configured_size = int(raw_size[:-2]) if raw_size.endswith("px") else 28
-    except (TypeError, ValueError):
-        configured_size = 28
-    plain_verse = html.unescape(re.sub(r"<[^>]+>", " ", snapshot.verse.body_html))
-    normalized_verse = " ".join(plain_verse.split())
-    character_count = len(normalized_verse)
-    has_verse = bool(normalized_verse)
-    if not has_verse:
-        return ('<section class="hdo-card hdo-dashboard-panel hdo-bible-card" '
-                'data-hdo-primitive="{}" aria-labelledby="hdo-bible-title">'
-                '<h2 id="hdo-bible-title" class="hdo-eyebrow">Bible Verse</h2>'
-                '<p class="hdo-verse-empty">No verse selected.</p></section>').format(
-                    _dashboard_primitive("bible-verse-card"))
-    if character_count <= 90:
-        verse_class = "hdo-verse hdo-verse--short"
-    elif character_count <= 180:
-        verse_class = "hdo-verse hdo-verse--medium"
-    else:
-        verse_class = "hdo-verse hdo-verse--long"
-    reference = (
-        '<footer class="hdo-verse-reference">{}</footer>'.format(snapshot.verse.reference_html)
-        if has_verse and snapshot.verse.reference_html
-        else ""
+    raw_size = str(bible.get("font_size", "18px"))
+    size = int(raw_size[:-2]) if re.fullmatch(r"\d{1,2}px", raw_size) else 18
+    families = str(bible.get("font_family", "Source Serif 4, Georgia, serif")).split(",")
+    generic = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"}
+    family = _escape(", ".join(
+        name if name in generic else f'"{name}"'
+        for name in (part.strip() for part in families) if name
+    ))
+    title = "Verse of the day" if bible.get("rotation_mode") == "daily" else "Bible verse"
+    body = snapshot.verse.body_html
+    plain = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", body)).split())
+    length = "short" if len(plain) <= 90 else "medium" if len(plain) <= 180 else "long"
+    content = (
+        f'<blockquote class="hdo-verse hdo-verse--{length}" '
+        f'style="{custom_color}--hdo-verse-font:{family};--hdo-verse-size:{size}px">'
+        f'<div class="hdo-verse-body">{body}</div></blockquote>'
+        if plain else '<p class="hdo-verse-empty">No verse selected. '
+        '<button type="button" data-hdo-command="bible-library">Open library</button></p>'
     )
+    if plain and snapshot.verse.reference_html:
+        reference = re.sub(r"\s+\(([A-Z0-9]{2,8})\)$", r" · \1", snapshot.verse.reference_html)
+        content += f'<footer class="hdo-verse-reference">{reference}</footer>'
     return (
-        '<section class="hdo-card hdo-dashboard-panel hdo-bible-card" data-hdo-primitive="{}" '
-        'aria-labelledby="hdo-bible-title"><p class="hdo-eyebrow">Bible Verse</p>'
-        '<h2 id="hdo-bible-title" class="hdo-visually-hidden">Bible Verse</h2>'
-        '<blockquote class="{}" '
-        'style="{}--hdo-verse-font:{};--hdo-verse-size:{:.2f}px">'
-        '<div class="hdo-verse-body">{}</div></blockquote>{}</section>'
-    ).format(
-        _dashboard_primitive("bible-verse-card"),
-        verse_class,
-        custom_color,
-        _escape(bible.get("font_family", "Georgia, serif")),
-        configured_size,
-        snapshot.verse.body_html,
-        reference,
+        '<section class="hdo-card hdo-dashboard-panel hdo-bible-card" data-hdo-primitive="bible-verse-card" '
+        f'aria-labelledby="hdo-bible-title"><h2 id="hdo-bible-title" class="hdo-eyebrow">{title}</h2>'
+        f'{content}</section>'
     )
 
 
@@ -1080,14 +878,16 @@ def render_dashboard(
     if preview:
         render_config["_preview_context"] = True
     resolved_theme = _resolved_theme(render_config, anki_dark)
-    has_calendar = has_metrics = has_insights = True
     bible = _bible(snapshot, render_config)
     calendar = _calendar(snapshot, render_config, selected_date, facts_revision,
-                         last_updated_at, year_scroll_left, bible)
+                         last_updated_at, year_scroll_left)
     metrics = _metrics(snapshot, render_config)
     rail = ('<aside class="hdo-insight-rail" aria-label="Study insights" '
             'data-hdo-has-metrics="true" data-hdo-has-bible="false">{}</aside>').format(metrics)
-    sections = ['<div class="hdo-dashboard-layout">{}{}</div>'.format(calendar, rail)]
+    layout = (
+        '<div class="hdo-dashboard-layout">'
+        f'<div class="hdo-study-column">{calendar}{bible}</div>{rail}</div>'
+    )
     last_updated_label = _last_updated_label(last_updated_at)
     refresh_copy = (
         "Refresh failed. Showing data last updated at {}.".format(last_updated_label)
@@ -1099,8 +899,8 @@ def render_dashboard(
         'data-hdo-theme="{}" data-hdo-color-mode="{}" '
         'data-hdo-runtime-stack="{}" data-hdo-stack-position="{}" '
         'data-hdo-content-mode="{}" data-hdo-high-contrast="{}" '
-        'data-hdo-calendar-view="{}" data-hdo-has-calendar="{}" data-hdo-has-metrics="{}" '
-        'data-hdo-has-insights="{}" data-hdo-has-bible="{}" '
+        'data-hdo-calendar-view="{}" data-hdo-has-calendar="true" data-hdo-has-metrics="true" '
+        'data-hdo-has-insights="true" data-hdo-has-bible="true" '
         'data-hdo-enlarged-text="{}" data-hdo-last-updated-at="{}" '
         'aria-busy="false" style="{}">'
         '<main class="hdo-stack">{}{}{}</main></div>'
@@ -1114,10 +914,6 @@ def render_dashboard(
         CONTENT_MODE_INTERMEDIATE,
         "true" if render_config["appearance"].get("preset") == "High Contrast" else "false",
         _escape(render_config.get("heatmap", {}).get("calendar_view", "year")),
-        "true" if has_calendar else "false",
-        "true" if has_metrics else "false",
-        "true" if has_insights else "false",
-        "true" if bible else "false",
         "true" if int(render_config.get("appearance", {}).get("text_scale", 100)) >= 125 else "false",
         _escape(last_updated_at),
         _style(render_config, anki_dark),
@@ -1128,7 +924,7 @@ def render_dashboard(
             .format(_escape(refresh_copy)) if refresh_error else ""
         ),
         _data_warning(snapshot, render_config),
-        "".join(sections),
+        layout,
     )
 
 
@@ -1153,7 +949,7 @@ def _runtime_placeholder(
         '<section class="hdo-statistics-card hdo-loading-metric-card">{}</section>'.format(
             "".join("<span></span>" for _ in range(row_count))
         )
-        for row_count in (6, 7, 5, 6)
+        for row_count in (4, 5, 4)
     )
     resolved_theme = _resolved_theme(config, anki_dark)
     return _host_surface_style(config, anki_dark) + (

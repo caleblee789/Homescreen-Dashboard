@@ -99,8 +99,8 @@ class RendererTests(unittest.TestCase):
         self.assertEqual(due.count("data-due-level="), 1)
         self.assertIn("Due cards", due)
         self.assertIn("Completed reviews", html)
-        self.assertIn('<span class="hdo-legend-endpoint">Low</span>', html)
-        self.assertIn('<span class="hdo-legend-endpoint">High</span>', html)
+        self.assertIn('<span class="hdo-legend-endpoint">Less</span>', html)
+        self.assertIn('<span class="hdo-legend-endpoint">More</span>', html)
 
         disabled = deepcopy(self.config)
         disabled["visibility"]["events"] = False
@@ -144,7 +144,7 @@ class RendererTests(unittest.TestCase):
         script = (Path(__file__).resolve().parents[1] / "web" / "dashboard.js").read_text()
         self.assertIn('primaryAction.textContent = "Reviewed cards"', script)
         self.assertIn('primaryAction.textContent = "Due cards"', script)
-        self.assertIn("getContextEvent(state.events, state.selected, todayIso)", script)
+        self.assertIn("contextForDate(state.eventsByDate, state.upcoming, state.selected, todayIso)", script)
         self.assertIn('relationship: "Next event"', script)
         self.assertIn('relationship: "Events on this date"', script)
         self.assertIn('edit.dataset.hdoEditEvent = ""', script)
@@ -165,32 +165,25 @@ class RendererTests(unittest.TestCase):
     def test_metric_group_order_rows_and_number_formatting(self) -> None:
         html = render_dashboard(self.snapshot, self.config)
         group_titles = [
-            html.index("Today’s Progress"),
-            html.index("Today’s Session"),
-            html.index("Last 7 Days"),
-            html.index("All Time"),
+            html.index("Today’s progress"),
+            html.index("Today’s session"),
+            html.index("Last 7 days"),
+            html.index("All time"),
         ]
         self.assertEqual(group_titles, sorted(group_titles))
-        progress = html[html.index("Today’s Progress"):html.index("Today’s Session")]
-        session = html[html.index("Today’s Session"):html.index("Last 7 Days")]
-        recent = html[html.index("Last 7 Days"):html.index("All Time")]
-        all_time = html[html.index("All Time"):]
-        self.assertEqual(re.findall(r"<dt(?: [^>]*)?>([^<]+)</dt>", progress), [
-            "Initial cards due", "Total remaining", "New remaining",
-            "Learning remaining", "Reviews remaining",
-        ])
-        self.assertEqual(re.findall(r"<dt(?: [^>]*)?>([^<]+)</dt>", session), [
-            "Cards studied", "New cards studied", "Cards buried",
-            "Time spent", "Pace", "ETA",
-        ])
-        self.assertEqual(re.findall(r"<dt(?: [^>]*)?>([^<]+)</dt>", recent), [
-            "Cards studied", "Avg cards/day", "Retention",
-            "New cards studied", "Time spent",
-        ])
-        self.assertEqual(re.findall(r"<dt(?: [^>]*)?>([^<]+)</dt>", all_time), [
-            "Cards studied", "Avg cards/day", "Retention",
-            "Longest streak",
-        ])
+        progress = html[html.index("Today’s progress"):html.index("Today’s session")]
+        session = html[html.index("Today’s session"):html.index("Last 7 days")]
+        recent = html[html.index("Last 7 days"):html.index("All time")]
+        all_time = html[html.index("All time"):]
+        for group, expected in (
+            (progress, ["New", "Learning", "Reviews"]),
+            (session, ["Time spent", "Pace", "New cards", "Buried"]),
+            (recent, ["cards", "Avg. cards/day", "Retention", "New cards", "Time spent"]),
+            (all_time, ["cards", "Per active day", "Retention", "Longest streak"]),
+        ):
+            self.assertEqual(re.findall(r"<dt(?: [^>]*)?>([^<]+)</dt>", group), expected)
+        for key in ("today.answers", "progress.initial_cards_due", "queue.total", "queue.eta"):
+            self.assertEqual(progress.count(f'data-hdo-metric="{key}"'), 1)
         self.assertIn("1,754", recent)
         self.assertIn("251", recent)
         self.assertIn("312", recent)
@@ -198,7 +191,7 @@ class RendererTests(unittest.TestCase):
         self.assertIn("12h 32m", recent)
         self.assertNotIn("Again rate", recent)
         self.assertIn("322,120", html)
-        self.assertIn("Avg cards/day", html)
+        self.assertIn("Avg. cards/day", html)
         self.assertNotIn("Avg cards / day", html)
         self.assertNotIn("<dt>Active days</dt>", html)
         self.assertNotIn("<dt>Percent complete</dt>", html)
@@ -207,13 +200,7 @@ class RendererTests(unittest.TestCase):
         self.assertRegex(html, r'data-hdo-progress-state="in_progress"[^>]*aria-valuenow="77"')
         self.assertIn("data-hdo-progress-number>77%</span>", html)
         self.assertEqual(html.count("data-hdo-progress-label"), 1)
-        self.assertEqual(html.count("hdo-metric-headline"), 3)
-        self.assertNotIn("hdo-progress-heading-value", html)
-        for label in (
-            "Cards studied", "New cards studied", "Cards buried",
-            "Time spent", "Pace", "ETA",
-        ):
-            self.assertIn("<dt>{}</dt>".format(label), session)
+        self.assertEqual(html.count("hdo-metric-headline"), 2)
         self.assertNotIn("<dt>Buried</dt>", progress)
 
     def test_progress_distinguishes_fresh_clear_complete_in_progress_and_unavailable(self) -> None:
@@ -241,7 +228,7 @@ class RendererTests(unittest.TestCase):
         self.assertIn('data-hdo-progress-state="no_cards_scheduled"', fresh)
         self.assertIn('>No cards scheduled</span>', fresh)
         self.assertIn('data-hdo-progress-track data-hdo-progress-state="no_cards_scheduled"', fresh)
-        self.assertIn('aria-valuetext="No cards scheduled" hidden', fresh)
+        self.assertRegex(fresh, r'aria-valuetext="No cards scheduled"[^>]* hidden>')
 
         clear = rendered(TodayStats(), ValueState.available(QueueStats()))
         self.assertIn('data-hdo-progress-state="all_clear"', clear)
@@ -256,7 +243,7 @@ class RendererTests(unittest.TestCase):
             TodayStats(999),
             ValueState.available(QueueStats(new=1, learning=1, review=1, total=3)),
         )
-        self.assertIn("<dt>Total remaining</dt><dd data-hdo-metric=\"queue.total\">3</dd>", tiny)
+        self.assertIn('data-hdo-metric="queue.total">3</span>', tiny)
         self.assertNotIn("data-hdo-progress-segment", tiny)
 
         with self.assertRaisesRegex(ValueError, "queue total"):
@@ -269,11 +256,7 @@ class RendererTests(unittest.TestCase):
         self.assertIn('data-hdo-progress-state="unavailable"', unavailable)
         self.assertIn('>Unavailable</span>', unavailable)
         self.assertNotIn('aria-valuetext="0% complete"', unavailable)
-        self.assertRegex(
-            unavailable,
-            r'<div class="hdo-metric-row is-unavailable"[^>]*><dt>Initial cards due</dt>'
-            r'<dd data-hdo-metric="progress.initial_cards_due">—</dd>',
-        )
+        self.assertIn('data-hdo-metric="progress.initial_cards_due">—</span>', unavailable)
 
     def test_progress_example_uses_one_310_card_denominator(self) -> None:
         facts = replace(
@@ -286,7 +269,7 @@ class RendererTests(unittest.TestCase):
         self.assertIn("60% complete", html)
         self.assertIn('aria-valuetext="60% complete"', html)
         self.assertIn('--hdo-progress-percent:60%', html)
-        self.assertIn('<dt>Initial cards due</dt><dd data-hdo-metric="progress.initial_cards_due">310</dd>', html)
+        self.assertIn('data-hdo-metric="progress.initial_cards_due">310</span>', html)
         self.assertNotIn("data-hdo-progress-segment", html)
 
     def test_requested_statistics_examples_and_half_up_average(self) -> None:
@@ -306,7 +289,7 @@ class RendererTests(unittest.TestCase):
         self.assertIn('aria-valuenow="9"', html)
         self.assertIn('>9% complete</span>', html)
         self.assertIn(
-            '<dt>Initial cards due</dt><dd data-hdo-metric="progress.initial_cards_due">401</dd>',
+            'data-hdo-metric="progress.initial_cards_due">401</span>',
             html,
         )
         self.assertIn(
@@ -316,41 +299,17 @@ class RendererTests(unittest.TestCase):
         self.assertEqual(_rounded_average(5, 2), 3)
         self.assertEqual(_rounded_average(4, 2), 2)
 
-    def test_zero_remaining_counts_keep_only_learning_and_review_semantics(self) -> None:
-        def row_classes(html: str, label: str) -> str:
-            match = re.search(
-                r'<div class="hdo-metric-row ([^"]*)"[^>]*><dt>{}</dt>'.format(
-                    re.escape(label)
-                ),
-                html,
-            )
-            if match is None:
-                raise AssertionError("{} row missing".format(label))
-            return match.group(1)
-
-        facts = replace(
-            self.snapshot.facts,
-            queue=ValueState.available(QueueStats()),
-        )
-        html = render_dashboard(replace(self.snapshot, facts=facts), self.config)
-        progress = html[html.index("Today’s Progress"):html.index("Today’s Session")]
-        self.assertEqual(row_classes(progress, "New remaining"), "")
-        self.assertEqual(row_classes(progress, "Learning remaining"), "hdo-value--learning")
-        self.assertEqual(row_classes(progress, "Reviews remaining"), "hdo-value--review")
-
-        unavailable_facts = replace(
-            self.snapshot.facts,
-            queue=ValueState.unavailable(AvailabilityReason.QUERY_FAILED),
-        )
-        unavailable_html = render_dashboard(
-            replace(self.snapshot, facts=unavailable_facts),
-            self.config,
-        )
-        unavailable_progress = unavailable_html[
-            unavailable_html.index("Today’s Progress"):unavailable_html.index("Today’s Session")
-        ]
-        for label in ("New remaining", "Learning remaining", "Reviews remaining"):
-            self.assertEqual(row_classes(unavailable_progress, label), "is-unavailable")
+    def test_remaining_counts_preserve_categories_and_distinguish_zero_from_missing(self) -> None:
+        for state, value in (
+            (ValueState.available(QueueStats()), "0"),
+            (ValueState.unavailable(AvailabilityReason.QUERY_FAILED), "—"),
+        ):
+            facts = replace(self.snapshot.facts, queue=state)
+            markup = render_dashboard(replace(self.snapshot, facts=facts), self.config)
+            for key in ("new", "learning", "review"):
+                with self.subTest(category=key, value=value):
+                    self.assertIn(f'data-hdo-semantic="{key}"', markup)
+                    self.assertIn(f'data-hdo-metric="queue.{key}">{value}</dd>', markup)
 
     def test_release_stress_values_and_long_verse_render_without_truncation(self) -> None:
         facts = replace(
@@ -382,8 +341,8 @@ class RendererTests(unittest.TestCase):
         for expected in (
             "12,486",
             "1,048",
-            "125.4 sec/card",
-            'class="hdo-streak-number">1,024</span> <span class="hdo-streak-unit">days',
+            "125.4 s/card",
+            'data-hdo-metric="long_term.current_streak">1,024-day streak',
             "1,517 days",
             "1,082,640",
             "continues through every season of patient study and service.",
@@ -394,21 +353,20 @@ class RendererTests(unittest.TestCase):
 
     def test_eta_is_neutral_and_retention_is_target_aware(self) -> None:
         html = render_dashboard(self.snapshot, self.config)
-        eta_row = re.search(r'<div class="hdo-metric-row ([^"]*)"[^>]*><dt>ETA</dt>', html)
-        self.assertIsNotNone(eta_row)
-        self.assertIn("hdo-value--estimate", eta_row.group(1))
-        self.assertNotIn("success", eta_row.group(1))
-        recent = html[html.index("Last 7 Days"):html.index("All Time")]
+        self.assertIn('class="hdo-estimate"', html)
+        self.assertIn('data-hdo-metric="queue.eta"', html)
+        recent = html[html.index("Last 7 days"):html.index("All time")]
         self.assertIn('<div class="hdo-metric-row hdo-value--warning"', recent)
         lower_target = deepcopy(self.config)
         lower_target["study"]["retention_target"] = 75
         lower_html = render_dashboard(self.snapshot, lower_target)
-        lower_recent = lower_html[lower_html.index("Last 7 Days"):lower_html.index("All Time")]
+        lower_recent = lower_html[lower_html.index("Last 7 days"):lower_html.index("All time")]
         self.assertIn('<div class="hdo-metric-row hdo-value--success"', lower_recent)
-        all_time = html[html.index("All Time"):]
+        all_time = html[html.index("All time"):]
         lifetime = re.search(r'<div class="hdo-metric-row ([^"]*)"[^>]*><dt>Retention</dt>', all_time)
         self.assertIsNotNone(lifetime)
-        self.assertEqual(lifetime.group(1), "")
+        self.assertIn("hdo-value--warning", lifetime.group(1))
+        self.assertIn('class="hdo-metric-row hdo-value--success"', lower_html[lower_html.index("All time"):])
 
     def test_native_retention_regression_renders_86_and_complementary_14(self) -> None:
         recent = LastSevenDaysStats(
@@ -423,10 +381,10 @@ class RendererTests(unittest.TestCase):
             last_seven_days=ValueState.available(recent),
         )
         html = render_dashboard(replace(self.snapshot, facts=facts), self.config)
-        section = html[html.index("Last 7 Days"):html.index("All Time")]
+        section = html[html.index("Last 7 days"):html.index("All time")]
 
         self.assertIn('<dt>Retention</dt><dd data-hdo-metric="last_seven_days.retention">86%</dd>', section)
-        self.assertIn('<dt>Time spent</dt><dd data-hdo-metric="last_seven_days.time_spent" data-hdo-compact="true">', section)
+        self.assertIn('<dt>Time spent</dt><dd data-hdo-metric="last_seven_days.time_spent">', section)
         self.assertIn("6 hr 15 min", section)
         self.assertNotIn("Again rate", section)
         self.assertNotIn(">80%</dd>", section)
@@ -452,11 +410,8 @@ class RendererTests(unittest.TestCase):
                     rendered = render_dashboard(snapshot, config)
                     self.assertEqual(rendered.count('data-hdo-metric="long_term.current_streak"'), 1)
                     self.assertIn('class="hdo-current-streak', rendered)
-                    if calendar:
-                        self.assertIn('class="hdo-streak-number">{}</span>'.format(
-                            "—" if count is None else format(count, ",")), rendered)
-                        self.assertIn('class="hdo-streak-unit">{}</span>'.format(
-                            "" if count is None else "day" if count == 1 else "days"), rendered)
+                    expected = f"{count:,}-day streak" if count is not None else "Streak unavailable"
+                    self.assertIn(f'data-hdo-metric="long_term.current_streak">{expected}</span>', rendered)
                     config["visibility"]["heatmap_metrics"] = False
                     self.assertEqual(render_dashboard(snapshot, config).count('data-hdo-metric="long_term.current_streak"'), 1)
 
@@ -466,10 +421,10 @@ class RendererTests(unittest.TestCase):
             last_seven_days=ValueState.unavailable(AvailabilityReason.QUERY_FAILED),
         )
         html = render_dashboard(replace(self.snapshot, facts=facts), self.config)
-        self.assertIn("Last 7 Days", html)
+        self.assertIn("Last 7 days", html)
         self.assertIn("Some dashboard data is unavailable", html)
-        recent = html[html.index("Last 7 Days"):html.index("All Time")]
-        for label in ("Cards studied", "Avg cards/day", "Retention", "New cards studied", "Time spent"):
+        recent = html[html.index("Last 7 days"):html.index("All time")]
+        for label in ("cards", "Avg. cards/day", "Retention", "New cards", "Time spent"):
             self.assertRegex(recent, r"<dt(?: [^>]*)?>{}</dt>".format(re.escape(label)))
         self.assertEqual(recent.count(">—</dd>"), 4)
         self.assertEqual(recent.count(">—</span>"), 2)
@@ -487,7 +442,7 @@ class RendererTests(unittest.TestCase):
             )),
             self.config,
         )
-        recent = zero_html[zero_html.index("Last 7 Days"):zero_html.index("All Time")]
+        recent = zero_html[zero_html.index("Last 7 days"):zero_html.index("All time")]
         self.assertEqual(recent.count(">0</dd>"), 3)
         self.assertIn("<dt>Retention</dt>", recent)
         self.assertIn("<dt>Time spent</dt>", recent)
@@ -520,11 +475,12 @@ class RendererTests(unittest.TestCase):
             tuple(payload["presentation"]["today_session"]),
             (
                 "cards_studied", "new_cards_studied", "cards_buried",
-                "time_spent", "pace", "eta",
+                "time_spent", "time_spent_compact", "pace", "eta",
             ),
         )
         self.assertEqual(payload["presentation"]["today_session"]["cards_buried"], "12")
         self.assertEqual(payload["presentation"]["today_session"]["time_spent"], "4 hr 6 min")
+        self.assertEqual(payload["presentation"]["today_session"]["time_spent_compact"], "4h 6m")
         self.assertEqual(payload["statistics"]["last_seven_days"]["value"]["seconds"], 45_120)
         self.assertEqual(payload["presentation"]["last_seven_days"], {
             "average_cards_per_day": 251,
@@ -574,8 +530,8 @@ class RendererTests(unittest.TestCase):
         selected = HEATMAP_PRESETS["Graphite"]["Plum"]["dark"]
         self.assertIn("--heat-complete-5:{}".format(selected["heat_complete_5"]), html)
         self.assertIn("--heat-complete-text-5:{}".format(selected["heat_complete_text_5"]), html)
-        self.assertIn("--ui-card-background:rgba(", html)
-        self.assertIn("--hdo-card-surface-opacity:0.94", html)
+        self.assertNotIn("--ui-card-background:rgba(", html)
+        self.assertIn("--hdo-card-surface-opacity:1.00", html)
         self.assertIn("data-hdo-high-contrast=\"false\"", html)
 
         high_contrast = deepcopy(self.config)
@@ -590,11 +546,11 @@ class RendererTests(unittest.TestCase):
         self.assertIn("rgba(255, 255, 255, 0.96)", sapphire_html)
         self.assertIn("--hdo-card-backdrop-filter:blur(12px) saturate(1.08)", sapphire_html)
 
-    def test_bible_preferences_and_empty_state_always_keep_footer_slot(self) -> None:
+    def test_bible_preferences_and_empty_state_keep_reading_card(self) -> None:
         config = deepcopy(self.config)
         config["bible"]["font_size"] = "96px"
         html = render_dashboard(self.snapshot, config)
-        self.assertIn("--hdo-verse-size:96.00px", html)
+        self.assertIn("--hdo-verse-size:96px", html)
         self.assertIn('class="hdo-verse hdo-verse--medium"', html)
 
         short = render_dashboard(
@@ -602,14 +558,14 @@ class RendererTests(unittest.TestCase):
             config,
         )
         self.assertIn('class="hdo-verse hdo-verse--short"', short)
-        self.assertIn("--hdo-verse-size:96.00px", short)
+        self.assertIn("--hdo-verse-size:96px", short)
 
         long = render_dashboard(
             replace(self.snapshot, verse=VerseContent("Grace " * 50, "Reference")),
             config,
         )
         self.assertIn('class="hdo-verse hdo-verse--long"', long)
-        self.assertIn("--hdo-verse-size:96.00px", long)
+        self.assertIn("--hdo-verse-size:96px", long)
 
         empty = render_dashboard(
             replace(self.snapshot, verse=VerseContent("", "")),
@@ -617,7 +573,7 @@ class RendererTests(unittest.TestCase):
         )
         self.assertIn("hdo-bible-card", empty)
         self.assertIn("No verse selected.", empty)
-        self.assertIn('data-hdo-footer-verse="true"', empty)
+        self.assertIn('data-hdo-command="bible-library"', empty)
 
         config["visibility"]["bible"] = False
         hidden = render_dashboard(self.snapshot, config)
@@ -658,7 +614,7 @@ class RendererTests(unittest.TestCase):
             "</div>", 1
         )[0]
         self.assertEqual(calendar_grid.count("<span></span>"), 53)
-        self.assertEqual(loading.count("hdo-loading-metric-card"), 4)
+        self.assertEqual(loading.count("hdo-loading-metric-card"), 3)
         self.assertIn('data-hdo-loading-message', loading)
         self.assertIn('data-hdo-loading-failure hidden', loading)
         self.assertIn("Dashboard could not load", loading)
@@ -689,6 +645,9 @@ class RendererTests(unittest.TestCase):
         self.assertEqual(_duration(42), "42 sec")
         self.assertEqual(_duration(4_920), "1 hr 22 min")
         self.assertEqual(_duration(313_020), "86 hr 57 min")
+        self.assertEqual(_duration(7_199), "2 hr")
+        self.assertEqual(_duration_compact(42), "42s")
+        self.assertEqual(_duration_compact(150), "3m")
         self.assertEqual(_duration_compact(4_920), "1h 22m")
         self.assertEqual(_duration_compact(313_020), "86h 57m")
 

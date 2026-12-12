@@ -302,7 +302,7 @@ class ThemeTests(unittest.TestCase):
         )
         self.assertEqual(
             [dark[key] for key in ("ui_canvas", "ui_surface_1", "ui_surface_2", "ui_surface_3")],
-            ["#10141C", "#191F2B", "#222B3A", "#222B3A"],
+            ["#090F19", "#162132", "#1A273B", "#1B2636"],
         )
         self.assertEqual(
             [light[key] for key in ("status_new_fill", "status_learning_fill", "status_review_fill", "status_success_fill", "status_event_fill")],
@@ -318,7 +318,7 @@ class ThemeTests(unittest.TestCase):
                     "status_review_text",
                 )
             ],
-            ["#E9A4AF", "#E9A4AF", "#96CCB0", "#96CCB0"],
+            ["#FF98A3", "#FF98A3", "#69D6B5", "#69D6B5"],
         )
         self.assertEqual(
             [dark["heat_complete_{}".format(level)] for level in range(6)],

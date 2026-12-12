@@ -1,6 +1,6 @@
 {
   "schema_version": 23,
-  "release": "1.9.2",
+  "release": "1.10.0",
   "authority": "qa/calendar_surface_manifest_1_8_7.json",
   "visual_matrix": "qa/visual_regression_matrix_1_8_7.json",
   "exact_once": true,
@@ -18,7 +18,7 @@
     {
       "id": "SET-NAV",
       "owner": "SettingsDialog",
-      "fixture": "184px-sidebar-unless-main-would-fall-below-680px-with-synchronized-single-line-compact-tabbar"
+      "fixture": "224px-sidebar-with-labelled-dropdown-on-compact-screens"
     },
     {
       "id": "SET-FOOTER",
@@ -58,7 +58,7 @@
     {
       "id": "SET-EVENTS",
       "owner": "EventsSettings",
-      "fixture": "bounded-list-active-archived-search-sort-empty-no-results-480-to-540px-parented-window-modal-editor"
+      "fixture": "bounded-list-active-archived-search-sort-empty-no-results-476-to-540px-parented-window-modal-editor"
     },
     {
       "id": "SET-EVENT-ROW",
@@ -103,7 +103,7 @@
     {
       "id": "CAL-YEAR",
       "owner": "YearHeatmap",
-      "fixture": "real-53-week-grid-6-to-8px-cells-with-contained-narrow-scroll"
+      "fixture": "real-week-grid-fluid-square-cells-with-contained-narrow-scroll"
     },
     {
       "id": "CAL-DAY-STATES",
@@ -128,7 +128,7 @@
     {
       "id": "DASH-METRICS",
       "owner": "SummaryMetricsGrid",
-      "fixture": "one-native-statistics-snapshot-across-fixed-2x2-viewports-and-restart"
+      "fixture": "one-snapshot-across-responsive-statistics-and-restart"
     },
     {
       "id": "DASH-VERSE",

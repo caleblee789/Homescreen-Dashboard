@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import replace
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -92,6 +93,7 @@ def _restore_optional_bytes(path: Path, previous: Optional[bytes]) -> None:
         _write_bytes_atomic(path, previous)
 
 
+@lru_cache(maxsize=8)
 def _web_asset_url(package: str, filename: str) -> str:
     """Version exported assets by their packaged bytes to defeat stale WebEngine caches."""
 
@@ -143,7 +145,7 @@ class DashboardController:
         self._active_settings_dialog: Optional[Any] = None
 
     def start(self) -> None:
-        mw.addonManager.setWebExports(self.package, r"web/.*\.(css|js|svg|woff2)")
+        mw.addonManager.setWebExports(self.package, r"web/.*\.(css|js|svg|png|woff2)")
         self._install_hooks()
         try:
             mw.addonManager.setConfigUpdatedAction(self.package, self._external_config_update)
@@ -584,20 +586,27 @@ class DashboardController:
                 mw.addonManager.writeConfig(self.package, self.config)
                 self.invalidate()
             self.last_event_archive_date = date.today()
-        content.stats = NATIVE_STUDIED_RE.sub("", str(content.stats), count=1)
+        other_panels = NATIVE_STUDIED_RE.sub("", str(content.stats), count=1)
+        dashboard = self._render_panel()
+        if self.config["home_screen"]["position"] == "top":
+            content.stats = dashboard + other_panels
+        else:
+            content.stats = other_panels + dashboard
+
+    def _render_panel(self) -> str:
         legacy = enabled_legacy_ids(mw.addonManager)
         if legacy:
-            content.stats += render_activation_required(legacy, self.config, self.is_dark())
-            return
+            return render_activation_required(legacy, self.config, self.is_dark())
         if self.initial_failure and self.snapshot is None:
-            content.stats += render_failure(self.config, self.is_dark())
-            return
+            return render_failure(self.config, self.is_dark())
         key = self._key()
-        if self.snapshot is not None and self.cache_key == key:
-            snapshot = self.snapshot
+        snapshot = self.snapshot
+        if snapshot is None:
+            panel = render_loading(self.config, self.is_dark())
+        else:
             if self.config["bible"].get("rotation_mode") == "every render":
                 snapshot = replace(snapshot, verse=self._selected_verse())
-            content.stats += render_dashboard(
+            panel = render_dashboard(
                 snapshot,
                 self.config,
                 self.is_dark(),
@@ -607,25 +616,9 @@ class DashboardController:
                 last_updated_at=self.last_updated_at,
                 year_scroll_left=self.year_scroll_left,
             )
-            return
-        if self.snapshot is not None:
-            snapshot = self.snapshot
-            if self.config["bible"].get("rotation_mode") == "every render":
-                snapshot = replace(snapshot, verse=self._selected_verse())
-            content.stats += render_dashboard(
-                snapshot,
-                self.config,
-                self.is_dark(),
-                selected_date=self.selected_date,
-                facts_revision=self.facts_revision,
-                refresh_error=self.refresh_error,
-                last_updated_at=self.last_updated_at,
-                year_scroll_left=self.year_scroll_left,
-            )
+        if snapshot is None or self.cache_key != key:
             self._request_snapshot(key)
-            return
-        content.stats += render_loading(self.config, self.is_dark())
-        self._request_snapshot(key)
+        return panel
 
     def _request_snapshot(self, key: Tuple[Any, ...]) -> None:
         if self.inflight_key == key or mw.col is None:
@@ -820,7 +813,10 @@ class DashboardController:
             elif page == "events":
                 date_value = str(selected_date) if self._valid_bridge_date(selected_date) else ""
                 event_value = str(event_id)[:80] if isinstance(event_id, (str, int)) else ""
-                self.request_settings_open("events", date_value, event_value)
+                if payload.get("add") is True and date_value:
+                    self.request_settings_open("add_event", date_value)
+                else:
+                    self.request_settings_open("events", date_value, event_value)
         elif command == "date_insight" and isinstance(payload, Mapping):
             selected = self._parse_bridge_date(payload.get("date"))
             request_id = payload.get("request_id")
@@ -900,7 +896,7 @@ class DashboardController:
         return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 2_147_483_647
 
     def set_calendar_view(self, raw_view: object) -> None:
-        if raw_view not in {"month", "year"} or raw_view == self.config["heatmap"].get("calendar_view"):
+        if not isinstance(raw_view, str) or raw_view not in {"month", "year"} or raw_view == self.config["heatmap"].get("calendar_view"):
             return
         updated = deepcopy(self.config)
         updated["heatmap"]["calendar_view"] = str(raw_view)
@@ -1294,10 +1290,17 @@ class DashboardController:
             or previous_bible.get("rotation_mode") != next_bible.get("rotation_mode")
         )
         prepared_rotation: object = _ROTATION_UNCHANGED
-        if (
-            normalized["bible"].get("rotation_mode") == "manual"
-            and isinstance(preferred_verse, str)
-        ):
+        manual = next_bible.get("rotation_mode") == "manual"
+        if manual and rotation_changed and preferred_verse is None:
+            # Rebind a surviving selection to the edited library's fingerprint.
+            # Switching from daily to manual also keeps the displayed verse.
+            current = self.rotator.current_quote(
+                previous_bible.get("quotes", []),
+                previous_bible.get("rotation_mode", "daily"),
+            )
+            if current and current in next_bible["quotes"]:
+                preferred_verse = current
+        if manual and isinstance(preferred_verse, str):
             prepared_rotation = self.rotator.prepare_quote(
                 list(normalized["bible"]["quotes"]),
                 "manual",

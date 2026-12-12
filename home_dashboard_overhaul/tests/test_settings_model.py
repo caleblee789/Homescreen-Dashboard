@@ -45,7 +45,7 @@ class SettingsDraftTests(unittest.TestCase):
         self.assertEqual(history_range_choice(90, ""), "90")
         self.assertEqual(history_range_choice(180, ""), "180")
         self.assertEqual(history_range_choice(365, ""), "365")
-        self.assertEqual(history_range_choice(45, ""), "all")
+        self.assertEqual(history_range_values(history_range_choice(45, ""), ""), (45, ""))
         self.assertEqual(history_range_choice(90, "2026-01-02"), "custom")
         self.assertEqual(history_range_values("all", "2026-01-02"), (0, ""))
         self.assertEqual(history_range_values("90", "2026-01-02"), (90, ""))

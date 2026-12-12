@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+import json
 import os
 import sqlite3
 import time
@@ -10,6 +11,7 @@ import unittest
 from home_dashboard_overhaul.analytics import (
     _buried,
     _events,
+    _history_facts_query,
     _history_query,
     _lifetime_paces,
     _queue,
@@ -44,9 +46,7 @@ class FakeDB:
         self,
         history=None,
         forecast=None,
-        today=(10, 100_000),
-        today_new=2,
-        lifetime=(100, 1_000_000, 20, 400_000),
+        timing=None,
         buried=(3, 2, 7),
         remaining=(8, 10, 3),
         intraday_relearning=(0, None),
@@ -56,16 +56,12 @@ class FakeDB:
             ("2026-08-13", 7, 2, 2, None),
         ]
         self.forecast = forecast if forecast is not None else [(500, 3), (501, 4)]
-        self.today = today
-        self.today_new = today_new
-        self.lifetime = lifetime
+        self.timing = timing or {}
         self.buried = buried
         self.remaining = remaining
         self.intraday_relearning = intraday_relearning
         self.history_queries = 0
         self.history_sql = ""
-        self.lifetime_sql = ""
-        self.today_new_sql = ""
         self.remaining_sql = ""
 
     def first(self, sql, *args):
@@ -75,40 +71,13 @@ class FakeDB:
             return self.remaining
         if "FROM cards WHERE queue IN (-2, -3)" in sql:
             return self.buried
-        if "sum(CASE" in sql and "r.ease = 1" not in sql:
-            self.lifetime_sql = sql
-            return self.lifetime
-        if "count(DISTINCT CASE" in sql and "r.ease != 1" in sql:
-            answers = sum(max(0, int(row[1] or 0)) for row in self.history)
-            new_cards = sum(max(0, int(row[2] or 0)) for row in self.history if len(row) > 2)
-            again = sum(max(0, int(row[3] or 0)) for row in self.history if len(row) > 3)
-            passed = sum(
-                max(0, int(row[4] or 0)) if len(row) >= 7 else max(0, int(row[1] or 0) - (int(row[3] or 0) if len(row) > 3 else 0))
-                for row in self.history
-            )
-            failed = sum(
-                max(0, int(row[5] or 0)) if len(row) >= 7 else (max(0, int(row[3] or 0)) if len(row) > 3 else 0)
-                for row in self.history
-            )
-            return answers, new_cards, again, passed, failed, answers * 10_000
-        if "count(DISTINCT CASE" in sql:
-            self.today_new_sql = sql
-            return (self.today_new,)
-        if "FROM revlog" in sql and "id >= ?" in sql:
-            return self.today
         return None
 
     def all(self, sql, *args):
         if "FROM revlog" in sql:
             self.history_queries += 1
             self.history_sql = sql
-            cutoff = int(args[0]) if args else Scheduler.day_cutoff
-            current_day = scheduling_today(cutoff)
-            if "count(DISTINCT CASE" not in sql:
-                return [
-                    ((date.fromisoformat(str(row[0])) - current_day).days, row[1])
-                    for row in self.history
-                ]
+            current_day = scheduling_today(int(args[-2]))
             output = []
             for row in self.history:
                 day_index = (date.fromisoformat(str(row[0])) - current_day).days
@@ -118,12 +87,13 @@ class FakeDB:
                 if len(row) >= 7:
                     passed = max(0, int(row[4] or 0))
                     failed = max(0, int(row[5] or 0))
-                    card_ids = row[6]
                 else:
                     passed = max(0, count - again)
                     failed = min(count, again)
-                    card_ids = row[4] if len(row) > 4 else None
-                output.append((day_index, count, new_cards, again, passed, failed, count * 10_000))
+                millis, new_millis = self.timing.get(row[0], (count * 10_000, new_cards * 20_000))
+                output.append((day_index, json.dumps([
+                    count, new_cards, again, passed, failed, millis, new_cards, new_millis,
+                ])))
             return output
         if "GROUP BY did" in sql and "queue = 0" in sql:
             self.remaining_sql = sql
@@ -137,14 +107,6 @@ class FakeDB:
                 if offset <= int(args[-1]):
                     grouped[offset] = grouped.get(offset, 0) + max(0, int(count or 0))
             return sorted(grouped.items())
-        if "SELECT id, type, queue, due, odue, odid FROM cards" in sql:
-            output = []
-            card_id = 10_000
-            for due, count, *_rest in self.forecast:
-                for _ in range(max(0, int(count or 0))):
-                    output.append((card_id, 2, 2, int(due), 0, 0))
-                    card_id += 1
-            return output
         if "FROM cards" in sql:
             return list(self.forecast)
         return []
@@ -526,7 +488,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(next(row for row in included if row[0] == "2026-08-13"), ("2026-08-13", 3, 2))
         self.assertEqual(next(row for row in excluded if row[0] == "2026-08-13"), ("2026-08-13", 3, 1))
 
-    def test_today_uses_exact_native_period_while_calendar_keeps_day_index_facts(self) -> None:
+    def test_today_and_calendar_share_the_same_scheduler_period(self) -> None:
         col = FakeCollection()
         snapshot = collect_snapshot(col, normalize_config({}), VerseContent("Body", "Ref"))
         facts = snapshot.facts
@@ -534,7 +496,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(today.reviews_completed.value, 7)
         self.assertEqual(today.reviews_due.value, 3)
         self.assertEqual(today.new_cards_studied.value, 2)
-        self.assertEqual(facts.today.value.answers, 10)
+        self.assertEqual(facts.today.value.answers, today.reviews_completed.value)
         self.assertEqual(facts.today.value.new_cards_studied, 2)
         self.assertEqual(
             (facts.queue.value.new, facts.queue.value.learning, facts.queue.value.review),
@@ -562,10 +524,10 @@ class SnapshotTests(unittest.TestCase):
         self.assertNotIn("existing.id = r.cid", col.db.history_sql)
 
     def test_today_new_card_count_uses_the_exact_active_scheduler_period(self) -> None:
-        col = FakeCollection(history=[], today_new=4)
+        col = FakeCollection(history=[("2026-08-13", 4, 4)])
         snapshot = collect_snapshot(col, normalize_config({"heatmap": {"history_days": 1}}), VerseContent())
         self.assertEqual(snapshot.facts.today.value.new_cards_studied, 4)
-        self.assertEqual(snapshot.facts.for_date("2026-08-13").new_cards_studied.value, 0)
+        self.assertEqual(snapshot.facts.for_date("2026-08-13").new_cards_studied.value, 4)
 
     def test_collect_snapshot_preserves_partial_unavailability_without_numeric_projection(self) -> None:
         class HistoryFailureDB(FakeDB):
@@ -592,36 +554,20 @@ class SnapshotTests(unittest.TestCase):
             for name in ("today", "queue", "buried", "events", "activity", "long_term", "errors")
         ))
 
-    def test_eta_uses_lifetime_pace_for_zero_through_nine_answers(self) -> None:
-        for today, history in (((0, 0), []), ((9, 90_000), [("2026-08-13", 9, 2)])):
-            with self.subTest(today=today):
+    def test_eta_switches_from_lifetime_to_current_pace_at_answer_ten(self) -> None:
+        for answers, expected in ((0, 540), (9, 540), (10, 420)):
+            with self.subTest(answers=answers):
+                # 100 answers at 20s overall, 30s for new cards, 10s today.
                 col = FakeCollection(
-                    history=history,
-                    today=today,
-                    lifetime=(100, 2_000_000, 10, 300_000),
+                    history=[("2026-08-12", 100 - answers, 10), ("2026-08-13", answers, 0)],
+                    timing={"2026-08-12": (2_000_000 - answers * 10_000, 300_000)},
                 )
-                snapshot = collect_snapshot(col, normalize_config({}), VerseContent())
-                self.assertEqual(snapshot.facts.queue.value.estimated_duration_seconds, 540)
-        self.assertIsNone(collect_snapshot(
-            FakeCollection(history=[], today=(0, 0)), normalize_config({}), VerseContent()
-        ).facts.today.value.pace_value)
-        self.assertEqual(collect_snapshot(
-            FakeCollection(history=[("2026-08-13", 9, 2)], today=(9, 90_000)),
-            normalize_config({}),
-            VerseContent(),
-        ).facts.today.value.pace_value, 10.0)
-
-    def test_eta_switches_to_today_average_at_answer_ten(self) -> None:
-        col = FakeCollection(
-            history=[("2026-08-13", 10, 2)],
-            today=(10, 100_000),
-            lifetime=(100, 2_000_000, 10, 300_000),
-        )
-        snapshot = collect_snapshot(col, normalize_config({}), VerseContent())
-        self.assertEqual(snapshot.facts.queue.value.estimated_duration_seconds, 420)
+                facts = collect_dashboard_facts(col, normalize_config({}))
+                self.assertEqual(facts.queue.value.estimated_duration_seconds, expected)
+                self.assertEqual(facts.today.value.pace_value, 10.0 if answers else None)
 
     def test_eta_uses_base_pace_when_no_new_card_history_exists(self) -> None:
-        col = FakeCollection(history=[], today=(0, 0), lifetime=(100, 2_000_000, 0, 0))
+        col = FakeCollection(history=[("2026-08-12", 100, 0)], timing={"2026-08-12": (2_000_000, 0)})
         snapshot = collect_snapshot(col, normalize_config({}), VerseContent())
         self.assertEqual(snapshot.facts.queue.value.estimated_duration_seconds, 420)
 
@@ -630,8 +576,6 @@ class SnapshotTests(unittest.TestCase):
             FakeCollection(
                 history=[],
                 forecast=[],
-                today=(0, 0),
-                lifetime=(0, 0, 0, 0),
                 due_tree=DueTree(0, 0, 0),
                 remaining=(0, 0, 0),
             ),
@@ -639,7 +583,7 @@ class SnapshotTests(unittest.TestCase):
             VerseContent(),
         )
         unknown = collect_snapshot(
-            FakeCollection(today=(0, 0), lifetime=(0, 0, 0, 0)),
+            FakeCollection(history=[]),
             normalize_config({}),
             VerseContent(),
         )
@@ -805,8 +749,7 @@ class SnapshotTests(unittest.TestCase):
             VerseContent(),
         )
         self.assertIn("NOT EXISTS (SELECT 1 FROM revlog prior", col.db.history_sql)
-        self.assertIn("NOT EXISTS (SELECT 1 FROM revlog prior", col.db.lifetime_sql)
-        self.assertIn("NOT EXISTS (SELECT 1 FROM revlog prior", col.db.today_new_sql)
+        self.assertEqual(col.db.history_queries, 1)
 
     def test_overdue_forecast_is_clamped_to_today(self) -> None:
         col = FakeCollection(history=[], forecast=[(490, 2), (500, 3), (501, 4)])
@@ -1507,8 +1450,12 @@ class HistoricalTimingAndBuriedTests(unittest.TestCase):
                 (7, 6, 0, 0, 0, 100_000),
             ],
         )
-        overall, included_new = _lifetime_paces(col, True)
-        _, excluded_new = _lifetime_paces(col, False)
+        def paces(include_rescheduled):
+            config = normalize_config({"new_cards": {"include_rescheduled": include_rescheduled}})
+            return _lifetime_paces(_history_facts_query(col, config, scheduling_today(col.sched.day_cutoff), False))
+
+        overall, included_new = paces(True)
+        _, excluded_new = paces(False)
         self.assertAlmostEqual(overall, 20.0)
         self.assertAlmostEqual(included_new, 70.0 / 3.0)
         self.assertAlmostEqual(excluded_new, 10.0)

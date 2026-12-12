@@ -3,27 +3,25 @@
 A study calendar, progress tracker, and statistics dashboard for Anki's home
 screen.
 
-**Version 1.9.2** · **Anki Desktop 26.8+**
+**Development version 1.10.0** · **Anki Desktop 26.8+**
 
 ## Features
 
 - Browse your completed reviews and upcoming due cards in Month or Year view.
-- Track today's progress, study time, retention, and streaks.
+- See today's remaining workload, estimated finish time, retention, and streaks.
 - Add local events and see what's coming up on your calendar.
 - Customize themes, calendar colors, text size, and study preferences.
-- Display a Bible verse from your own library with appearance settings.
+- Choose a Bible verse or rotate through your library on a schedule.
 
 ## Screenshots
 
-Click an image to view it at full size.
+These examples use sample study data. Open an image to see it at full size.
 
-**Sapphire Glass · Year view**
+[![Year calendar, progress ring, weekly and lifetime metrics, and verse of the day](docs/images/1.10.0/year.png)](docs/images/1.10.0/year.png)
 
-[![Sapphire Glass Year dashboard with a shared verse footer and four statistics cards](docs/images/1.9.0/dashboard-sapphire-year.png)](docs/images/1.9.0/dashboard-sapphire-year.png)
-
-| Emerald · dark Month view | Graphite · Year overview |
+| Month view | Appearance settings |
 | --- | --- |
-| [![Emerald dashboard with a green Month calendar on Anki's dark background](docs/images/1.9.0/dashboard-emerald-dark.png)](docs/images/1.9.0/dashboard-emerald-dark.png) | [![Graphite Year view showing a full-year heatmap and study summaries](docs/images/1.9.0/dashboard-year.png)](docs/images/1.9.0/dashboard-year.png) |
+| [![Month calendar and study progress](docs/images/1.10.0/month.png)](docs/images/1.10.0/month.png) | [![Theme picker, calendar colors, and text size](docs/images/1.10.0/appearance.png)](docs/images/1.10.0/appearance.png) |
 
 ## Installation
 
@@ -32,13 +30,12 @@ Click an image to view it at full size.
 3. Restart Anki.
 
 [View on AnkiWeb](https://ankiweb.net/shared/info/808247776).
-You can also download the [1.9.2 add-on file](https://github.com/caleblee789/Homescreen-Dashboard/releases/download/v1.9.2/home-dashboard-overhaul-1.9.2.ankiaddon)
-and choose **Tools → Add-ons → Install from file**.
+For a packaged build, choose **Tools → Add-ons → Install from file**, select
+the `.ankiaddon` file, and restart Anki. See [Releases](https://github.com/caleblee789/Homescreen-Dashboard/releases)
+for published builds. Use one installation method to avoid duplicate panels.
 
 If the dashboard reports conflicting add-ons, disable the entries listed in
 its message and restart Anki.
-
-See [what changed in 1.9.2](home_dashboard_overhaul/CHANGELOG.md).
 
 ## Using the dashboard
 
@@ -50,18 +47,20 @@ calendar, turn on **Show future due indicators** in Calendar settings.
 
 Open the calendar's gear icon or
 **Caleb M. Add-ons Settings → Home Screen Dashboard settings** to customize it.
-Choose a page, make your changes, and click **Save changes**.
+Choose a page, make your changes, and click **Save changes**. **Reset section**
+returns one section to its defaults. **Discard changes** cancels pending edits
+across all pages.
 
 | Settings page | What you'll find |
 | --- | --- |
-| Dashboard | Study preferences and deck filters |
+| Dashboard | Panel position, pace, retention target, and deck filters |
 | Appearance | Themes, calendar colors, text size, opacity, and blur |
 | Calendar | Default view, week start, and history and due ranges |
 | Events | Add, edit, search, archive, and restore events |
 | Bible verse | Your verse library, text styling, and rotation options |
 | About & support | Version information, diagnostics, help, and verse export |
 
-Settings follows Anki's light or dark appearance. Dashboard colors can be
+The settings window follows Anki's light or dark appearance. Dashboard colors can be
 chosen separately.
 
 ## Help and backups
@@ -82,7 +81,7 @@ Unused external-calendar sources and their tests are preserved in the
 [September 8 deferred snapshot](deferred/calendar_sources_vnext/snapshots/2026-09-08/README.md).
 Historical references to `tests/test_calendar_repository.py` and
 `tests/test_calendar_manager_model.py` now refer to that snapshot. Run its tests
-separately using the documented runner; active add-on test discovery excludes them.
+separately using the documented runner.
 
 ## License
 

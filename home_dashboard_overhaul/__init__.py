@@ -6,6 +6,8 @@ try:
     from aqt import mw
 except ImportError:  # Pure modules and tests remain usable outside Anki.
     mw = None  # type: ignore[assignment]
+
+if mw is None:
     controller = None
 else:
     from .controller import DashboardController

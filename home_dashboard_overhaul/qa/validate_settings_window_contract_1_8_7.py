@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the responsive Home Screen Dashboard 1.9.2 Settings contract."""
+"""Validate the responsive Home Screen Dashboard 1.10.0 Settings contract."""
 
 from __future__ import annotations
 
@@ -55,9 +55,6 @@ def main() -> int:
     dialog = settings.split("class SettingsDialog(QDialog):", 1)[1].split(
         "def _object_name", 1
     )[0]
-    grid_mount = dialog.split("    def _place_grid_widgets(", 1)[1].split(
-        "    def _reflow_compact_grids", 1
-    )[0]
     opener = controller.split("    def open_settings(", 1)[1].split(
         "    def request_settings_open", 1
     )[0]
@@ -66,9 +63,9 @@ def main() -> int:
     )[0]
     errors: list[str] = []
 
-    _require(errors, manifest.get("human_version") == "1.9.2", "manifest release is not 1.9.2")
-    _require(errors, contract.get("release") == "1.9.2", "window contract release differs")
-    _require(errors, capture_plan.get("release") == "1.9.2", "capture plan release differs")
+    _require(errors, manifest.get("human_version") == "1.10.0", "manifest release is not 1.10.0")
+    _require(errors, contract.get("release") == "1.10.0", "window contract release differs")
+    _require(errors, capture_plan.get("release") == "1.10.0", "capture plan release differs")
     _require(errors, config.get("schema_version") == 8, "configuration schema changed")
     _require(errors, contract.get("minimum_size") == [860, 640], "minimum geometry differs")
     _require(errors, contract.get("default_size") == [1080, 760], "default geometry differs")
@@ -116,13 +113,13 @@ def main() -> int:
     _require(errors, contract.get("shell_maximum_width") == 1264, "shell cap differs")
     _require(errors, contract.get("page_maximum_width") == 1080, "page cap differs")
     _require(errors, contract.get("about_page_maximum_width") == 1080, "About cap differs")
-    _require(errors, contract.get("rail_width") == 184, "rail width differs")
-    _require(errors, contract.get("header_height") == 72, "header height differs")
-    _require(errors, contract.get("footer_height") == 56, "footer height differs")
+    _require(errors, contract.get("rail_width") == 224, "rail width differs")
+    _require(errors, contract.get("header_height") == 104, "header height differs")
+    _require(errors, contract.get("footer_height") == 72, "footer height differs")
     _require(
         errors,
         contract.get("rendered_previews")
-        == "compact five-step calendar palette ramp and live Bible appearance preview only; no embedded dashboard preview",
+        == "six-level calendar ramps, forecast example and live verse preview in native Qt",
         "rendered preview contract differs",
     )
     surface_settings = surface_manifest.get("settings_architecture", {})
@@ -168,7 +165,7 @@ def main() -> int:
     _require(
         errors,
         persistence.get("settings_preview")
-        == "compact five-step calendar palette ramp and live Bible appearance preview only; no embedded dashboard preview",
+        == "six-level calendar ramps, forecast example and live verse preview in native Qt",
         "surface rendered-preview contract differs",
     )
     expected_window_fixture = (
@@ -353,7 +350,6 @@ def main() -> int:
         "SETTINGS_PAGE_MAX_WIDTH = 1080",
         "SETTINGS_ABOUT_MAX_WIDTH = 1080",
         "SETTINGS_COMPACT_BODY_WIDTH = 860",
-        "SETTINGS_TWO_COLUMN_CONTENT_WIDTH = 760",
         "self.settings_shell.setMaximumWidth(SETTINGS_SHELL_MAX_WIDTH)",
         "self.sidebar_panel.setFixedWidth(SETTINGS_SIDEBAR_WIDTH)",
         "self.header_stack.setMinimumHeight(SETTINGS_HEADER_HEIGHT)",
@@ -374,7 +370,7 @@ def main() -> int:
         "class VerseLibraryView(QListView):",
         '"verse" if len(self.quotes) == 1 else "verses"',
         '"{} of {} verses".format(total, len(self.quotes))',
-        "self.quote_list.setMinimumHeight(68)",
+        "self.quote_list.setFixedHeight(",
         "class SuffixNumberField(QWidget):",
         'save_button.setText("Add verse" if title.startswith("Add") else "Update verse")',
         'save_button.setText("Update event" if item else "Save event")',
@@ -388,22 +384,6 @@ def main() -> int:
         'SETTINGS_PREVIOUS_GEOMETRY_KEY = "home_dashboard_overhaul/settings_dialog_geometry/v3"',
     ):
         _require(errors, marker in settings, "missing responsive Settings marker: {}".format(marker))
-
-    for marker in (
-        "host = grid.parentWidget()",
-        "widget.setParent(host)",
-        "widget.show()",
-        "if not widget.isHidden():",
-    ):
-        _require(errors, marker in grid_mount, "safe initial grid mount is missing: {}".format(marker))
-    if all(marker in grid_mount for marker in ("widget.setParent(host)", "widget.show()", "if not widget.isHidden():")):
-        _require(
-            errors,
-            grid_mount.index("widget.setParent(host)")
-            < grid_mount.index("widget.show()")
-            < grid_mount.index("if not widget.isHidden():"),
-            "grid fields are not parented before visibility changes",
-        )
 
     for forbidden in (
         "activateWindow()",
@@ -489,7 +469,7 @@ def main() -> int:
         for error in errors:
             print("ERROR: {}".format(error))
         return 1
-    print("Settings window contract: PASS (1.9.2 responsive parented QDialog)")
+    print("Settings window contract: PASS (1.10.0 responsive parented QDialog)")
     return 0
 
 

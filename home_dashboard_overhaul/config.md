@@ -1,45 +1,40 @@
 # Home Screen Dashboard settings
 
-Open Settings from **Tools → Home Screen Dashboard settings**. The calendar
-gear opens Calendar. Settings is organized into Dashboard, Appearance, Calendar,
-Events, Bible verse, and About & support. Bible verse opens to Library; its
-Display & rotation tab owns typography, color, and rotation. Changes remain
-staged until Save changes.
+Open **Caleb M. Add-ons Settings → Home Screen Dashboard settings**.
+The gear on the dashboard opens Calendar. Bible verse opens the Library.
+Display & rotation controls typography, color, and when the verse changes.
+Changes stay in the draft until you choose **Save changes**.
 
-Schema 8 keeps exactly three layout roles: `study_calendar`,
-`summary_metrics`, and `bible_verse`. Legacy selected-date, due-deck, and card
-preview roles are removed during normalization and never recreated. Unknown
-unrelated keys are retained.
+Schema 8 keeps the `study_calendar`, `summary_metrics`, and `bible_verse` layout
+roles. Normalization removes the retired selected-date, due-deck, and card
+preview roles while preserving unrelated unknown keys.
 
 ## Appearance and layout
 
 `appearance.preset` accepts `Sapphire Glass`, `Graphite`, `Emerald`, or `High
 Contrast`. `appearance.mode` accepts `auto`, `light`, or `dark`.
-`appearance.opacity` accepts 94–100 and defaults to 96; `appearance.blur`
-accepts 0–16 px and defaults to 12 px. Both controls apply only to Sapphire
-Glass and are hidden for other themes while retaining their staged and stored
-values. `appearance.text_scale` accepts 90–150.
+`appearance.opacity` accepts 94–100 and defaults to 96. `appearance.blur`
+accepts 0–16 px and defaults to 12 px. Both controls apply to Sapphire Glass.
+Other themes disable them and preserve their saved values.
+`appearance.text_scale` accepts 90–150.
 
-The production dashboard uses a transparent centered normal-flow root with the
-width rule `min(1160px, calc(100% - 32px))` and one 30 px top margin. At a root
-width of 1,009 px or more, Calendar sits beside a fixed 360 px insight rail
-with a 14 px column gap. At 1,008 px and below the rail stacks; summary metrics
-remain two columns through 589 px and become one column at 588 px. Month is
-always a six-week, 42-cell grid. Year always uses one 53-week tree with 10 px
-square cells at the wide reference and fluid square cells when narrower, with
-no minimum-width floor or internal horizontal scrolling. A measured visible
-normal, fixed, or sticky Anki bottom-action container supplies root and document
-scroll padding equal to its height plus 24 px; 60 px is the height fallback.
+`home_screen.position` sets the dashboard above (`top`) or below (`bottom`)
+other add-on panels. Anki’s deck list remains above the dashboard. The root
+has a transparent background and a maximum width of 1,200 px. The wide layout
+uses a 748 px calendar, a 16 px gap, and a 436 px statistics column.
+Below 1,030 px of available dashboard width, statistics move under the calendar.
+Month always shows six weeks. Year keeps square day cells and scrolls within
+the calendar when necessary. The rest of the dashboard fits the window.
 
 ## Completion palettes
 
 `heatmap.presets_by_theme` stores an independent completion ramp for every
-dashboard theme. The IDs are stable:
+dashboard theme. Each theme has four stable choices.
 
-- Sapphire Glass: Sapphire, Amethyst, Glacier, Sea Glass
-- Graphite: Slate, Steel, Plum, Mint
-- Emerald: Emerald, Jade, Moss, Lagoon
-- High Contrast: Cyan, Gold, Magenta, Monochrome
+- **Sapphire Glass** · Sapphire, Amethyst, Glacier, Sea Glass
+- **Graphite** · Slate, Steel, Plum, Mint
+- **Emerald** · Emerald, Jade, Moss, Lagoon
+- **High Contrast** · Cyan, Gold, Magenta, Monochrome
 
 Every ID has separately authored light and dark ladders. An unknown or legacy
 value resets only that theme to its first preset. Switching themes restores the
@@ -49,7 +44,7 @@ and Review is green.
 
 ## Calendar, study, and events
 
-`heatmap.calendar_view` accepts `month` or `year`; `week_start` accepts 0–6.
+`heatmap.calendar_view` accepts `month` or `year`. `week_start` accepts 0–6.
 History, forecast, manual-reschedule, deleted-card, and deck-exclusion options
 form one scope shared by calendar counts and exact Browser targets.
 `heatmap.show_due_forecast` controls future due indicators and the Due cards
@@ -76,8 +71,9 @@ behavior retain their existing semantics.
 
 Today is the exact scheduler period `[next rollover − 86,400 seconds, next
 rollover)`. Cards studied counts rated answer events in that period after the
-configured analytics scope; Time spent sums their recorded review time; Pace
-is seconds per answer. New cards studied counts distinct qualifying
+configured analytics scope. Time spent sums their recorded review time.
+`study.pace_unit` displays seconds per answer (`seconds_per_card`) or answers
+per minute (`cards_per_minute`). New cards studied counts distinct qualifying
 introductions, with `new_cards.include_rescheduled` controlling whether a
 reset/reintroduced card may count again.
 
@@ -98,11 +94,10 @@ due/overdue, plus the selected deck's siblings hidden by Anki's study queue
 (the overview's grey +counts), matching Progressbar. Future Learning and Review
 cards are excluded. With dashboard deck exclusions, the buried count uses only
 scoped persisted cards because Anki's study queue does not apply those filters.
-While work remains, the active progress presentation
-places `N% complete` inside the filled bar. Initial cards due is the same
-denominator used by that bar: Cards studied today plus Total remaining. The
-visible order is Initial cards due, Total remaining, New remaining, Learning
-remaining, and Reviews remaining.
+The progress ring shows the percentage of completed work. Its denominator is
+the sum of answers today and the remaining queue. The same panel shows the
+queue by type, the estimated finish time, time spent, pace, new cards, and
+buried cards.
 
 Last 7 Days spans the seven fixed scheduler periods ending at the next
 rollover, and Time spent sums recorded review time from those same scoped
@@ -114,7 +109,7 @@ counts are aggregated before Retention is rounded half-up to the existing whole
 percentage once. Again remains an internal retention-parity calculation but is
 not displayed. Last 7 Days Avg cards/day divides its answer total by all seven
 fixed scheduler periods, including zero-activity days, and rounds half-up to a
-whole card. All Time Avg cards/day divides answer events by active scheduler
+whole card. All time’s Per active day divides answer events by active scheduler
 days, and streaks count consecutive active scheduler days.
 
 Calendar history and selected-day details use the same rollover-relative
@@ -124,29 +119,18 @@ excludes buried backlog/work due in the active scheduler day.
 
 ## Settings
 
-Settings is a normal movable `QDialog(mw)` matching Progress Bar and
-PronounceIt. It starts at 1080×760 logical pixels, has an 860×640 normal
-minimum, remains resizable, uses default window flags, and opens through a
-local `exec()` call. The UI-only `settings_dialog_geometry/v4` record preserves
-logical geometry, screen identity, available bounds, and informational DPR;
-invalid, disconnected, undersized, maximized, or full-screen records are
-rejected before the dialog is shown.
+Settings is a resizable native `QDialog(mw)` with a default size of 1080×760
+logical pixels and a normal minimum of 860×640. The local
+`settings_dialog_geometry/v4` record preserves window geometry and screen
+information. Invalid, disconnected, undersized, maximized, or full-screen
+records are rejected before the dialog opens.
 
-The native shell has a fixed header, one active-page scroller, and a final-row
-footer with a 56 px minimum. The centered shell is capped at 1,264 px, ordinary
-pages at 1,080 px, and the sidebar rail is 184 px. A synchronized compact top
-navigation replaces the rail at the supported 860 px minimum. The Dashboard
-page keeps Deck exclusions and filters as a visible independently resettable
-card, and Events refits its native tab height after styling so empty states do
-not clip. Settings never hides Anki's backing views, forces lifecycle focus, or
-contains an `AnkiWebView`; the heatmap and Bible appearance previews are native
-Qt widgets derived from the staged draft.
+The standard window has a 224 px sidebar, a 104 px header, a scrollable page,
+and a footer at least 72 px high. A dropdown replaces the sidebar on smaller
+screens. Settings follows Anki's light or dark appearance. The calendar and
+verse previews use the staged draft. **Reset section** restores defaults for
+one section. **Discard changes** restores the complete saved baseline.
 
-Settings colors derive only from Anki's light/dark appearance; dashboard themes
-affect production rendering. Staged display, event, heatmap, and Bible changes
-update the draft synchronously but write nothing until Save. Navigation changes
-only select a native stacked page. Discard changes restores the complete saved
-baseline.
 Saving validates all staged state, prepares both config and manual-verse
 writes, replaces atomically where supported, and rolls back best-effort on a
 partial failure before reporting a specific inline error.
@@ -154,9 +138,9 @@ partial failure before reporting a specific inline error.
 When `bible.theme_aware_color` is enabled, stored `bible.font_color` is
 preserved while its input and swatch are disabled. Rotation accepts existing
 supported values and invalid/missing rotation normalizes to `daily`. Stored
-verse content is unchanged; Settings parses it only for reference/excerpt
-presentation.
+verse text is parsed for display. In manual mode, editing a different entry
+keeps the current selection.
 
 The add-on performs a one-time source migration and remains paused while any
 legacy source add-on is enabled. Direct JSON editing remains available for
-recovery; values are normalized on load and save.
+recovery. Values are normalized on load and save.

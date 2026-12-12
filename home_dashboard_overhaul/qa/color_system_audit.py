@@ -99,8 +99,10 @@ def _category(relative: str, line: str, literal: str) -> tuple[int, str]:
         if "status_" in lowered or "semantic_palette" in lowered:
             return 2, "centralized stable study-semantic definition"
         return 1, "centralized neutral or accent theme definition"
-    if relative in {"web/streak-flame.svg", "web/settings.svg", "web/today-badge.svg"}:
-        return 5, "unchanged Figma asset used only as an alpha mask; CSS supplies the theme accent"
+    if relative.endswith(".svg") and relative.startswith("web/"):
+        return 5, "Figma icon used as an alpha mask; CSS supplies the theme color"
+    if relative.endswith(".svg") and relative.startswith("assets/icons/"):
+        return 5, "original vector artwork used in Qt palette samples or tinted by the host theme"
     if relative in QA_COLOR_FILES:
         return 5, "QA-only fixture or comparison framing outside the represented viewport"
     if relative in {"config.json", "default_verses.json"}:
