@@ -17,11 +17,11 @@ screen.
 
 These examples use sample study data. Open an image to see it at full size.
 
-[![Year calendar, progress ring, weekly and lifetime metrics, and verse of the day](docs/images/1.10.0/year.png)](docs/images/1.10.0/year.png)
+[![Year calendar, progress ring, weekly and lifetime metrics, and verse of the day](docs/images/1.10.1/year.png)](docs/images/1.10.1/year.png)
 
 | Month view | Appearance settings |
 | --- | --- |
-| [![Month calendar and study progress](docs/images/1.10.0/month.png)](docs/images/1.10.0/month.png) | [![Theme picker, calendar colors, and text size](docs/images/1.10.0/appearance.png)](docs/images/1.10.0/appearance.png) |
+| [![Month calendar and study progress](docs/images/1.10.1/month.png)](docs/images/1.10.1/month.png) | [![Theme picker, calendar colors, and text size](docs/images/1.10.0/appearance.png)](docs/images/1.10.0/appearance.png) |
 
 ## Installation
 
