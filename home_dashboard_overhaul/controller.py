@@ -8,7 +8,6 @@ from datetime import date, datetime, timedelta
 from functools import lru_cache
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -138,7 +137,6 @@ class DashboardController:
         self.initial_failure = False
         self.refresh_error = False
         self.last_updated_at = ""
-        self.year_scroll_left: Optional[float] = None
         self._pending_settings_request: Optional[Tuple[str, str, str]] = None
         self._settings_open_pending = False
         self._settings_request_token = 0
@@ -213,7 +211,6 @@ class DashboardController:
         self.initial_failure = False
         self.refresh_error = False
         self.last_updated_at = ""
-        self.year_scroll_left = None
         self.rotator = QuoteRotator(ROTATION_STATE_PATH)
         self._load_profile_config()
         # The Deck Browser can render its loading shell before ``mw.col`` is
@@ -249,7 +246,6 @@ class DashboardController:
         self.initial_failure = False
         self.refresh_error = False
         self.last_updated_at = ""
-        self.year_scroll_left = None
 
     def on_reviewer_answer(self, *_args: object) -> None:
         self._schedule_refresh("reviewer_answer")
@@ -614,7 +610,6 @@ class DashboardController:
                 facts_revision=self.facts_revision,
                 refresh_error=self.refresh_error,
                 last_updated_at=self.last_updated_at,
-                year_scroll_left=self.year_scroll_left,
             )
         if snapshot is None or self.cache_key != key:
             self._request_snapshot(key)
@@ -761,7 +756,6 @@ class DashboardController:
             self.selected_date,
             self.facts_revision,
             self.last_updated_at,
-            self.year_scroll_left,
         )
         envelope = {"revision": self.facts_revision, "facts": facts}
         encoded = json.dumps(envelope, ensure_ascii=True, separators=(",", ":"))
@@ -858,15 +852,6 @@ class DashboardController:
                 payload.get("date"),
                 payload.get("follows_today"),
             )
-        elif command == "calendar_year_scroll" and isinstance(payload, Mapping):
-            left = payload.get("left")
-            if (
-                isinstance(left, (int, float))
-                and not isinstance(left, bool)
-                and math.isfinite(float(left))
-                and 0 <= float(left) <= 100_000
-            ):
-                self.year_scroll_left = float(left)
         elif command == "calendar_view_changed" and isinstance(payload, Mapping):
             self.set_calendar_view(payload.get("view"))
         return (True, None)
@@ -918,11 +903,6 @@ class DashboardController:
         current = self._scheduler_date()
         self.selected_date = selected.isoformat()
         self.selection_follows_today = bool(raw_follows_today) and selected == current
-        if self.selection_follows_today:
-            # A Today action owns one fresh centering pass.  Clearing the
-            # stored manual offset prevents the range rerender that follows
-            # the click from restoring the pre-Today Year position.
-            self.year_scroll_left = None
 
     def open_day_in_browser(self, raw_date: object) -> None:
         selected = self._parse_bridge_date(raw_date)

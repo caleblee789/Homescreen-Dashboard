@@ -489,7 +489,7 @@ def _validate_visual_matrix(matrix: dict) -> None:
         "summary_card_padding": [17, 16, 17, 18],
         "metric_column_gap": 6,
         "metric_minimum_visible_gap": 6,
-        "horizontal_scroll_owner": "calendar-if-needed",
+        "horizontal_scroll_owner": "none",
         "fixed_metric_columns": 2,
         "month_bottom_alignment": {"calendar_to_bible_tolerance": None},
         "year_bottom_alignment": {"calendar_to_summary_grid_tolerance": None},
@@ -503,7 +503,7 @@ def _validate_visual_matrix(matrix: dict) -> None:
         "usable_width_percent_range": [94, 100],
         "sizing": "fluid-square",
         "minimum_width_floor": "none",
-        "internal_horizontal_scrolling": True,
+        "internal_horizontal_scrolling": False,
     }:
         raise ValueError("Year heatmap visual contract drifted")
 
@@ -534,8 +534,8 @@ def validate_sources() -> dict:
     if manifest.get("package") != "home_dashboard_overhaul" or manifest.get("name") != "Home Screen Dashboard":
         raise ValueError("unexpected add-on identity")
     version = manifest.get("human_version")
-    if not isinstance(version, str) or not VERSION_RE.fullmatch(version) or version != "1.10.0":
-        raise ValueError("release artifact must use semantic version 1.10.0")
+    if not isinstance(version, str) or not VERSION_RE.fullmatch(version) or version != "1.10.1":
+        raise ValueError("release artifact must use semantic version 1.10.1")
     if (manifest.get("min_point_version"), manifest.get("max_point_version")) != (260800, 260903):
         raise ValueError("release must support Anki 26.8 and record the tested 26.9.3 version")
     if config.get("schema_version") != 8:
@@ -562,7 +562,7 @@ def validate_sources() -> dict:
         "rendered_deck_gap_range": [30, 32],
         "desktop_column_gap": 16,
         "desktop_rail_width": 436,
-        "horizontal_scroll_owner": "calendar-if-needed",
+        "horizontal_scroll_owner": "none",
         "fixed_metric_columns": 2,
         "summary_grid_minimum_height": 476,
         "summary_card_minimum_width": 212,
@@ -572,7 +572,7 @@ def validate_sources() -> dict:
         "year_calendar_to_summary_grid_bottom_tolerance": None,
         "year_wide_cell_size": 10,
         "year_heatmap_width_percent_range": [94, 100],
-        "year_internal_horizontal_scrolling": True,
+        "year_internal_horizontal_scrolling": False,
     }
     if any(
         dashboard_architecture.get(key) != value
@@ -701,7 +701,7 @@ def validate_sources() -> dict:
             "function visibleBottomActionContainer(root)",
             "footerHeight + 24", "new global.ResizeObserver(update)",
             'relationship: "Events on this date"', 'edit.dataset.hdoEditEvent = ""',
-            "setYearScrollPosition", "state.yearScrollLeft = yearScrollFrame.scrollLeft",
+            "function tooltipPlacement", "function renderEventRows",
             "root.dataset.hdoLastUpdatedAt",
         ),
         "web/dashboard.css": (
@@ -826,7 +826,7 @@ def validate_sources() -> dict:
         surface_contract, visual_matrix, capture_contract, probe_contract,
         surface_registry,
     )):
-        raise ValueError("1.10.0 release authorities use different versions")
+        raise ValueError("1.10.1 release authorities use different versions")
     if surface_registry.get("surfaces") != surface_contract.get("canonical_surfaces"):
         raise ValueError("surface registry differs from the canonical surface authority")
     if capture_plan.release != version:
@@ -913,12 +913,12 @@ def validate_sources() -> dict:
     if not (0 < wide_counts["initial"] <= full_counts["initial"] and wide_counts["restart"] <= full_counts["restart"]):
         raise ValueError("wide 100 percent profile is not a valid subset of the full capture plan")
     if full_counts != {"initial": 114, "restart": 2, "total": 116}:
-        raise ValueError("corrected 1.10.0 full capture count must be 116")
+        raise ValueError("corrected 1.10.1 full capture count must be 116")
     settings_counts = capture_plan.counts("settings")
     if settings_counts != {"initial": 62, "restart": 1, "total": 63}:
-        raise ValueError("minimal 1.10.0 Settings capture count must be exactly 63")
+        raise ValueError("minimal 1.10.1 Settings capture count must be exactly 63")
     if 2 + len(capture_plan.detail_groups("settings")) > 14:
-        raise ValueError("minimal 1.10.0 Settings evidence exceeds 14 sheets")
+        raise ValueError("minimal 1.10.1 Settings evidence exceeds 14 sheets")
     structured_gate_id = "macos-fullscreen-no-space-switch-menu-and-dashboard-gear"
     if capture_plan.profile("settings").get("required_structured_manual_results") != [
         structured_gate_id

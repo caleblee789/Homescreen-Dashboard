@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.10.0 — Unreleased
+## 1.10.1 — 2026-12-28
+
+- Fit the entire year without internal scrolling and separate event details from the selected day’s study actions.
+- Enlarge the current streak, simplify the statistics headers, and group hover counts under the date.
+
+## 1.10.0
 
 - Combined today’s progress, remaining queue, session metrics, and finish estimate. The Year and Month calendars now adapt to narrow windows and enlarged text.
 - Added a dedicated verse panel, clearer date actions, a quick way to add events, and distinct daily and active-day averages.

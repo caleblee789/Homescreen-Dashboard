@@ -342,7 +342,7 @@ class RendererTests(unittest.TestCase):
             "12,486",
             "1,048",
             "125.4 s/card",
-            'data-hdo-metric="long_term.current_streak">1,024-day streak',
+            'data-hdo-metric="long_term.current_streak">1,024 days',
             "1,517 days",
             "1,082,640",
             "continues through every season of patient study and service.",
@@ -410,7 +410,7 @@ class RendererTests(unittest.TestCase):
                     rendered = render_dashboard(snapshot, config)
                     self.assertEqual(rendered.count('data-hdo-metric="long_term.current_streak"'), 1)
                     self.assertIn('class="hdo-current-streak', rendered)
-                    expected = f"{count:,}-day streak" if count is not None else "Streak unavailable"
+                    expected = f"{count:,} day" + ("" if count == 1 else "s") if count is not None else "—"
                     self.assertIn(f'data-hdo-metric="long_term.current_streak">{expected}</span>', rendered)
                     config["visibility"]["heatmap_metrics"] = False
                     self.assertEqual(render_dashboard(snapshot, config).count('data-hdo-metric="long_term.current_streak"'), 1)

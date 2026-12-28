@@ -1,4 +1,4 @@
-# Home Screen Dashboard 1.10.0
+# Home Screen Dashboard 1.10.1
 
 Home Screen Dashboard adds a calendar, study progress, local events, and a
 verse library to Anki Desktop 26.8+. It leaves Anki’s deck list in place.
@@ -8,7 +8,7 @@ See the [changelog](CHANGELOG.md) for earlier versions.
 
 - The calendar and statistics share a 1,200 px desktop layout. The statistics
   move below the calendar on narrower screens. Large text, long numbers, and
-  verse text wrap as needed. Only the Year grid scrolls horizontally.
+  verse text wrap as needed. All months fit without scrolling inside the calendar.
 - **Today’s progress** combines the session with a progress ring, remaining
   queue counts, and estimated finish time. The weekly average includes days
   without reviews. The lifetime average counts active days only.
@@ -39,7 +39,7 @@ window and deck browser intact. External calendar sources remain deferred.
 ## Install
 
 Choose **Tools → Add-ons → Install from file**, select
-`dist/home-dashboard-overhaul-1.10.0.ankiaddon`, and restart Anki. Keep a
+`dist/home-dashboard-overhaul-1.10.1.ankiaddon`, and restart Anki. Keep a
 single copy of the add-on. Disable any conflicting legacy source add-ons
 named on the dashboard to activate it.
 

@@ -23,8 +23,7 @@ other add-on panels. Anki’s deck list remains above the dashboard. The root
 has a transparent background and a maximum width of 1,200 px. The wide layout
 uses a 748 px calendar, a 16 px gap, and a 436 px statistics column.
 Below 1,030 px of available dashboard width, statistics move under the calendar.
-Month always shows six weeks. Year keeps square day cells and scrolls within
-the calendar when necessary. The rest of the dashboard fits the window.
+Month always shows six weeks. Year fits every week to the available width.
 
 ## Completion palettes
 

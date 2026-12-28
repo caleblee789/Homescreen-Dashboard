@@ -517,14 +517,7 @@ class ControllerCapabilityTests(unittest.TestCase):
             FakeQTimer.run_next()
             self.assertEqual(FakeSettingsDialog.instances, [])
 
-    def test_panel_and_year_scroll_positions_survive_a_controller_rerender(self) -> None:
-        message = "hdo:" + json.dumps({
-            "command": "calendar_year_scroll",
-            "payload": {"left": 137.5},
-        })
-        self.controller.on_bridge_message((False, None), message, FakeDeckBrowser())
-        self.assertEqual(self.controller.year_scroll_left, 137.5)
-
+    def test_panel_position_survives_a_controller_rerender(self) -> None:
         self.controller.snapshot = sample_snapshot(date(2026, 8, 17))
         self.controller.cache_key = self.controller._key()
         other = '<section id="other-panel">Other add-on</section>'
@@ -532,20 +525,17 @@ class ControllerCapabilityTests(unittest.TestCase):
             self.controller.config["home_screen"]["position"] = position
             content = SimpleNamespace(stats='<div id="studiedToday">Native count</div>' + other)
             self.controller.on_deck_browser_render(FakeDeckBrowser(), content)
-            self.assertIn('"year_scroll_left":137.5', content.stats)
             self.assertNotIn("studiedToday", content.stats)
             self.assertEqual(content.stats.count(other), 1)
             self.assertEqual(content.stats.index("hdo-dashboard") < content.stats.index(other), position == "top")
 
-    def test_today_selection_requests_one_fresh_year_centering_pass(self) -> None:
-        self.controller.year_scroll_left = 137.5
+    def test_today_selection_follows_the_scheduler_date(self) -> None:
         current = self.controller._scheduler_date()
         self.assertIsNotNone(current)
 
         self.controller.set_calendar_selection(current.isoformat(), True)
 
         self.assertTrue(self.controller.selection_follows_today)
-        self.assertIsNone(self.controller.year_scroll_left)
 
     def test_reviewed_and_due_actions_resolve_once_then_use_cached_exact_targets(self) -> None:
         snapshot = sample_snapshot(date(2026, 8, 17))

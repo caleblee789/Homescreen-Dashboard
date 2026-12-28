@@ -38,7 +38,7 @@ class CanonicalUiReleaseQaContractTests(unittest.TestCase):
 
     def test_manifest_is_the_authoritative_1_8_7_schema_eight_contract(self) -> None:
         self.assertEqual(self.manifest["schema_version"], 8)
-        self.assertEqual(self.manifest["release"], "1.10.0")
+        self.assertEqual(self.manifest["release"], "1.10.1")
         self.assertEqual(
             self.manifest["contract"],
             "responsive-dashboard-native-settings-2026-12-11",
@@ -71,7 +71,7 @@ class CanonicalUiReleaseQaContractTests(unittest.TestCase):
         self.assertEqual(dashboard["month_rows"], 6)
         self.assertEqual(dashboard["year_wide_cell_size"], 10)
         self.assertEqual(dashboard["summary_grid_shape"], [1, 2])
-        self.assertEqual(dashboard["horizontal_scroll_owner"], "calendar-if-needed")
+        self.assertEqual(dashboard["horizontal_scroll_owner"], "none")
 
     def test_settings_authorities_share_the_implemented_v4_geometry(self) -> None:
         architecture = self.manifest["settings_architecture"]

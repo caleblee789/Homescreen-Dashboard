@@ -525,17 +525,10 @@
     var locale = document.documentElement.lang || undefined;
     try { formats(locale); } catch (_error) { locale = undefined; }
     var loadingState = mountLoadingState(root);
-    var yearObserver;
-    function onYearResize() {
-      scheduleYearScroll(false);
-    }
     function detach() {
       if (loadingState) loadingState.clear();
-      if (yearScrollSendTimer) global.clearTimeout(yearScrollSendTimer);
-      if (yearObserver) yearObserver.disconnect();
       document.removeEventListener("scroll", hideTooltip, true);
       global.removeEventListener("resize", hideTooltip);
-      global.removeEventListener("resize", onYearResize);
       if (activeState === state) activeState = null;
     }
     var scrollOwner = applyDocumentScrollClearance(root, detach);
@@ -554,9 +547,6 @@
       });
     });
     if (!payload) return null;
-    var hasStoredYearScroll = payload.year_scroll_left !== null && payload.year_scroll_left !== undefined &&
-      Number.isFinite(Number(payload.year_scroll_left));
-
     var state = {
       payload: payload,
       view: payload.view === "month" ? "month" : "year",
@@ -574,9 +564,6 @@
       latestInsightRequest: Object.create(null),
       mostMissed: Object.create(null),
       cells: new Map(),
-      yearScrollLeft: hasStoredYearScroll ? Math.max(0, Number(payload.year_scroll_left)) : null,
-      yearInitialCentered: hasStoredYearScroll,
-      yearCenterRequested: !hasStoredYearScroll,
       scrollOwner: scrollOwner
     };
 
@@ -698,8 +685,8 @@
       var bounds = {
         left: Math.max(0, cardBounds.left),
         right: Math.min(global.innerWidth, cardBounds.right),
-        top: Math.max(0, cardBounds.top),
-        bottom: Math.min(global.innerHeight, cardBounds.bottom)
+        top: 0,
+        bottom: global.innerHeight
       };
       var placement = tooltipPlacement(targetRect, rect, bounds, margin, offset);
       tooltip.classList.toggle("is-below", placement.below);
@@ -722,12 +709,17 @@
       }
       tooltipHeading.textContent = model.heading;
       tooltipRows.replaceChildren();
+      var shortLabels = {
+        "Completed reviews": "Reviewed", "New cards studied": "New cards",
+        "Reviews due": "Due", "New cards due": "New due"
+      };
       model.rows.forEach(function (row) {
         var wrapper = document.createElement("div");
         wrapper.className = row.kind === "event" ? "hdo-tooltip-event" : "hdo-tooltip-metric";
         if (row.label) {
           var term = document.createElement("dt");
-          term.textContent = row.label;
+          term.textContent = shortLabels[row.label] || row.label;
+          term.setAttribute("aria-label", row.label);
           wrapper.appendChild(term);
         }
         var value = document.createElement("dd");
@@ -755,9 +747,6 @@
       items.slice(0, 2).forEach(function (item, index) {
         var row = document.createElement("div");
         row.className = "hdo-event-row";
-        var marker = document.createElement("span");
-        marker.className = "hdo-context-event-marker";
-        marker.setAttribute("aria-hidden", "true");
         var copy = document.createElement("div");
         copy.className = "hdo-event-copy";
         var heading = document.createElement("div");
@@ -767,18 +756,22 @@
         link.className = "hdo-event-title";
         link.dataset.hdoOpenEvents = "";
         link.dataset.eventDate = item.date;
-        if (index === 0) {
-          var context = document.createElement("span");
-          context.className = "hdo-context-label";
-          context.textContent = relationship;
-          copy.appendChild(context);
-        }
+        var context = document.createElement("span");
+        context.className = "hdo-context-label";
+        context.textContent = relationship === "Next event" ? (index ? "Same day" : relationship) : "Selected event";
+        copy.appendChild(context);
         link.appendChild(document.createTextNode(item.name));
         link.title = relationship + ": " + item.name;
         var meta = document.createElement("span");
         meta.className = "hdo-event-meta";
         var countdown = eventCountdown(item.date, todayIso, locale);
-        meta.textContent = formatEventDate(item.date, todayIso, locale) + (countdown ? " · " + countdown.charAt(0).toUpperCase() + countdown.slice(1) : "");
+        meta.textContent = formatEventDate(item.date, todayIso, locale);
+        if (countdown) {
+          var distance = document.createElement("span");
+          distance.className = "hdo-event-countdown";
+          distance.textContent = countdown.charAt(0).toUpperCase() + countdown.slice(1);
+          context.appendChild(distance);
+        }
         heading.appendChild(link);
         var edit = document.createElement("button");
         edit.type = "button";
@@ -790,9 +783,8 @@
         edit.setAttribute("aria-label", "Edit event: " + item.name);
         copy.appendChild(heading);
         copy.appendChild(meta);
-        copy.appendChild(edit);
-        row.appendChild(marker);
         row.appendChild(copy);
+        row.appendChild(edit);
         target.appendChild(row);
       });
       if (items.length > 2) {
@@ -895,68 +887,8 @@
       if (liveStatus) liveStatus.textContent = "Selected " + formatLongDate(dayIso, locale);
     }
 
-    function updateYearScrollEdges(frame) {
-      if (!frame) return;
-      var maximum = Math.max(0, frame.scrollWidth - frame.clientWidth);
-      frame.classList.toggle("has-overflow-left", maximum > 1 && frame.scrollLeft > 1);
-      frame.classList.toggle("has-overflow-right", maximum > 1 && frame.scrollLeft < maximum - 1);
-    }
-
-    function setYearScrollPosition(forceCenter) {
-      if (state.view !== "year") return;
-      var frame = shell.querySelector(".hdo-calendar-grid-frame");
-      if (!frame) return;
-      var maximum = Math.max(0, frame.scrollWidth - frame.clientWidth);
-      if (maximum <= 1) {
-        frame.scrollLeft = 0;
-        updateYearScrollEdges(frame);
-        return;
-      }
-      var shouldCenter = Boolean(forceCenter || state.yearCenterRequested || state.yearScrollLeft === null);
-      if (shouldCenter) {
-        var targetIso = state.cells.has(state.selected) ? state.selected : isoDate(state.anchor);
-        var targetCell = calendar.querySelector('.hdo-calendar-day[data-date="' + targetIso + '"]');
-        var target = targetCell
-          ? targetCell.offsetLeft + targetCell.offsetWidth / 2 - frame.clientWidth / 2
-          : maximum / 2;
-        frame.scrollLeft = Math.max(0, Math.min(maximum, target));
-        state.yearInitialCentered = true;
-        state.yearCenterRequested = false;
-      } else {
-        frame.scrollLeft = Math.max(0, Math.min(maximum, Number(state.yearScrollLeft) || 0));
-      }
-      state.yearScrollLeft = frame.scrollLeft;
-      updateYearScrollEdges(frame);
-    }
-
-    function scheduleYearScroll(forceCenter) {
-      var apply = function () { if (root.isConnected) setYearScrollPosition(forceCenter); };
-      if (typeof global.requestAnimationFrame === "function") global.requestAnimationFrame(apply);
-      else apply();
-    }
-
-    var yearScrollFrame = shell.querySelector(".hdo-calendar-grid-frame");
-    var yearScrollSendTimer = 0;
     document.addEventListener("scroll", hideTooltip, { passive: true, capture: true });
     global.addEventListener("resize", hideTooltip, { passive: true });
-    if (yearScrollFrame) {
-      yearScrollFrame.addEventListener("scroll", function () {
-        if (state.view !== "year") return;
-        state.yearScrollLeft = yearScrollFrame.scrollLeft;
-        updateYearScrollEdges(yearScrollFrame);
-        if (yearScrollSendTimer) global.clearTimeout(yearScrollSendTimer);
-        yearScrollSendTimer = global.setTimeout(function () {
-          send("calendar_year_scroll", { left: state.yearScrollLeft });
-        }, 80);
-      }, { passive: true });
-      if (typeof global.ResizeObserver === "function") {
-        yearObserver = new global.ResizeObserver(onYearResize);
-        yearObserver.observe(yearScrollFrame);
-      } else {
-        global.addEventListener("resize", onYearResize);
-      }
-    }
-
     function createDayCell(dayIso, outOfMonth, view, rowIndex, columnIndex) {
       var day = state.days[dayIso] || {
         date: dayIso,
@@ -1108,9 +1040,6 @@
 
     function renderCalendar() {
       if (dueLegend) dueLegend.hidden = state.payload.show_due_forecast !== true;
-      if (shell.dataset.hdoCalendarView === "year" && yearScrollFrame && state.yearInitialCentered) {
-        state.yearScrollLeft = yearScrollFrame.scrollLeft;
-      }
       var restoreFocus = calendar.contains(document.activeElement);
       hideTooltip();
       state.cells.clear();
@@ -1158,6 +1087,7 @@
           var monthLabel = document.createElement("span");
           monthLabel.className = "hdo-year-month-label";
           monthLabel.textContent = formats(locale).month.format(monthStart);
+          monthLabel.dataset.short = monthLabel.textContent.slice(0, 1);
           monthLabel.style.setProperty("--hdo-month-start-week", String(labelColumn + 1));
           monthLabel.setAttribute("aria-hidden", "true");
           fragment.appendChild(monthLabel);
@@ -1176,7 +1106,6 @@
       calendar.replaceChildren(fragment);
       if (restoreFocus && state.cells.has(state.selected)) state.cells.get(state.selected).focus({ preventScroll: true });
       updateContext();
-      scheduleYearScroll(false);
     }
 
     function requestRange() {
@@ -1203,7 +1132,6 @@
         var next = button.dataset.hdoView;
         if (next !== "month" && next !== "year" || next === state.view) return;
         state.view = next;
-        if (next === "year") state.yearCenterRequested = true;
         state.payload.view = next;
         state.anchor = dateValue(state.selected) || state.anchor;
         renderCalendar();
@@ -1216,7 +1144,6 @@
       button.addEventListener("click", function () {
         if (button.dataset.hdoCalendar === "today") {
           state.anchor = dateValue(state.payload.scheduling_date) || new Date();
-          state.yearCenterRequested = true;
           if (state.payload.scheduling_date) selectDate(String(state.payload.scheduling_date), false);
         } else {
           state.anchor = navigate(state.anchor, state.view, button.dataset.hdoCalendar === "previous" ? -1 : 1);
@@ -1298,10 +1225,6 @@
     }
     node.hidden = false;
     var resolved = unavailable ? UNAVAILABLE_TEXT : String(value);
-    if (key === "long_term.current_streak") {
-      node.textContent = unavailable ? "Streak unavailable" : String(compactValue) + "-day streak";
-      return;
-    }
     var wide = node.querySelector(".hdo-value-wide");
     var compact = node.querySelector(".hdo-value-compact");
     if (wide && compact) {
@@ -1465,7 +1388,7 @@
     }
     if (longTerm) {
       setMetric(root, "long_term.average_reviews_per_active_day", formatNumber(longTerm.average_reviews_per_active_day, locale), longTerm.average_reviews_per_active_day);
-      setMetric(root, "long_term.current_streak", formatNumber(longTerm.current_streak, locale) + (longTerm.current_streak === 1 ? " day" : " days"), longTerm.current_streak, formatNumber(longTerm.current_streak, locale));
+      setMetric(root, "long_term.current_streak", formatNumber(longTerm.current_streak, locale) + (longTerm.current_streak === 1 ? " day" : " days"), longTerm.current_streak);
       setMetric(root, "long_term.longest_streak", formatNumber(longTerm.longest_streak, locale) + (longTerm.longest_streak === 1 ? " day" : " days"), longTerm.longest_streak);
       setMetric(root, "long_term.lifetime_cards_studied", formatNumber(longTerm.lifetime_cards_studied, locale), longTerm.lifetime_cards_studied);
       setMetric(root, "long_term.lifetime_retention", longTerm.lifetime_retention && longTerm.lifetime_retention.status === "available" ? longTerm.lifetime_retention.percent + "%" : N_A_TEXT, longTerm.lifetime_retention && longTerm.lifetime_retention.percent);

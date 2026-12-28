@@ -1,6 +1,6 @@
 {
   "schema_version": 8,
-  "release": "1.10.0",
+  "release": "1.10.1",
   "contract": "responsive-dashboard-native-settings-2026-12-11",
   "dashboard_order": [
     "study_calendar",
@@ -49,7 +49,7 @@
     "desktop_calendar_width_target": 748,
     "desktop_column_gap": 16,
     "desktop_rail_width": 436,
-    "horizontal_scroll_owner": "calendar-if-needed",
+    "horizontal_scroll_owner": "none",
     "fixed_metric_columns": 2,
     "rail_gap": 12,
     "summary_grid_minimum_height": 476,
@@ -91,7 +91,7 @@
     ],
     "year_cell_sizing": "fluid-square",
     "year_minimum_width_floor": "none",
-    "year_internal_horizontal_scrolling": true,
+    "year_internal_horizontal_scrolling": false,
     "bottom_clearance": "measured-visible-action-row-height-plus-24-including-normal-fixed-or-sticky-positioning",
     "fallback_action_height": 60,
     "root_flow": "transparent-normal-document-flow"
@@ -513,7 +513,7 @@
         "release",
         "archive"
       ],
-      "requirement": "The reproducible 1.10.0 archive passes its allowlist, safe-path, byte-parity, manifest/assets, secret/link, and exact-installed-hash gates."
+      "requirement": "The reproducible 1.10.1 archive passes its allowlist, safe-path, byte-parity, manifest/assets, secret/link, and exact-installed-hash gates."
     },
     {
       "id": "ISOLATION",

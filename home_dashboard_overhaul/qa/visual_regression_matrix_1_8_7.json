@@ -1,6 +1,6 @@
 {
   "schema_version": 4,
-  "release": "1.10.0",
+  "release": "1.10.1",
   "authority": "native-exact-package-settings-and-deck-browser",
   "palette_ids_by_theme": {
     "Sapphire Glass": [
@@ -355,7 +355,7 @@
     ],
     "metric_column_gap": 6,
     "metric_minimum_visible_gap": 6,
-    "horizontal_scroll_owner": "calendar-if-needed",
+    "horizontal_scroll_owner": "none",
     "fixed_metric_columns": 2,
     "month_bottom_alignment": {
       "calendar_to_bible_tolerance": null
@@ -372,7 +372,7 @@
       ],
       "sizing": "fluid-square",
       "minimum_width_floor": "none",
-      "internal_horizontal_scrolling": true
+      "internal_horizontal_scrolling": false
     }
   },
   "statistics_quality_assertions": [

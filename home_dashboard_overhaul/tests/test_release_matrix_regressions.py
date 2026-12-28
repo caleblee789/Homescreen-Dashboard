@@ -206,14 +206,6 @@ class ControllerReleaseMatrixRegressionTests(unittest.TestCase):
         self.assertEqual(controller_support.FakeQTimer.pending, [])
         self.assertIsNone(self.controller._pending_settings_request)
 
-        for left in (-1, 100_001, float("inf"), float("nan"), True, "10"):
-            message = "hdo:" + json.dumps({
-                "command": "calendar_year_scroll",
-                "payload": {"left": left},
-            })
-            self.controller.on_bridge_message(original, message, context)
-            self.assertIsNone(self.controller.year_scroll_left)
-
     def test_initial_failure_renders_only_generic_recovery_copy(self) -> None:
         key = self.controller._key()
         self.controller._request_snapshot(key)

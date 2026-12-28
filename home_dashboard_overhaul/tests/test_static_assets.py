@@ -164,9 +164,8 @@ class CorrectedStaticAssetTests(unittest.TestCase):
         self.assertIn("new global.ResizeObserver(update)", scroll_clearance)
         self.assertNotIn('setProperty("overflow-x"', scroll_clearance)
 
-    def test_horizontal_scrolling_is_scoped_to_the_year_grid(self) -> None:
-        self.assertEqual(self.css.count("overflow-x: auto"), 1)
-        self.assertRegex(self.css, r'\[data-hdo-calendar-view="year"\] .hdo-calendar-grid-frame\s*\{\s*overflow-x: auto')
+    def test_calendar_fits_without_internal_scrolling(self) -> None:
+        self.assertNotIn("overflow-x: auto", self.css)
         self.assertIn("repeat(var(--hdo-year-weeks, 53)", self.css)
         self.assertIn("repeat(7,", self.css)
 

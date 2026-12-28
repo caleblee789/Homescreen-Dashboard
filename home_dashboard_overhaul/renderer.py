@@ -509,10 +509,10 @@ def _all_time_group(snapshot: DashboardSnapshot, target: int | None) -> str:
 def _current_streak(snapshot: DashboardSnapshot) -> str:
     state = _facts_state(snapshot, "long_term")
     count = state.value.current_streak if state.is_available else None
-    value = _format_count(count) + "-day streak" if count is not None else "Streak unavailable"
+    value = _format_count(count) + (" day" if count == 1 else " days") if count is not None else UNAVAILABLE_TEXT
     return (
         '<div class="hdo-current-streak"><span class="hdo-streak-flame" aria-hidden="true"></span>'
-        f'<span data-hdo-metric="long_term.current_streak">{_escape(value)}</span></div>'
+        f'<span class="hdo-streak-label">Current streak</span><span data-hdo-metric="long_term.current_streak">{_escape(value)}</span></div>'
     )
 
 
@@ -653,7 +653,6 @@ def dashboard_facts_payload(
     selected_date: str = "",
     facts_revision: int = 0,
     last_updated_at: str = "",
-    year_scroll_left: float | None = None,
 ) -> dict[str, Any]:
     facts = snapshot.facts
     preview_date = _selected_iso(config.get("_preview_selected_date"))
@@ -685,11 +684,6 @@ def dashboard_facts_payload(
         "source_revision": facts.revision,
         "revision": max(0, int(facts_revision)),
         "last_updated_at": str(last_updated_at or ""),
-        "year_scroll_left": (
-            max(0.0, float(year_scroll_left))
-            if isinstance(year_scroll_left, (int, float)) and not isinstance(year_scroll_left, bool)
-            else None
-        ),
         "due_load_reference": max(0.0, float(facts.due_load_reference)),
         "show_due_forecast": bool(config.get("heatmap", {}).get("show_due_forecast", False)),
         "statistics": {
@@ -738,7 +732,6 @@ def _calendar(
     selected_date: str,
     facts_revision: int,
     last_updated_at: str,
-    year_scroll_left: float | None,
 ) -> str:
     payload = dashboard_facts_payload(
         snapshot,
@@ -746,7 +739,6 @@ def _calendar(
         selected_date,
         facts_revision,
         last_updated_at,
-        year_scroll_left,
     )
     event_legend = (
         '<div class="hdo-legend-group hdo-legend-event">'
@@ -763,7 +755,7 @@ def _calendar(
         '<div class="hdo-event-sections hdo-calendar-footer__event" data-hdo-context-event>'
         '<div class="hdo-event-rows" data-hdo-event-rows hidden></div>'
         '<div class="hdo-event-empty" data-hdo-event-empty><span data-hdo-event-message>No upcoming events</span>'
-        '<span aria-hidden="true"> · </span><button type="button" data-hdo-add-event>Add event</button></div>'
+        '<button type="button" data-hdo-add-event>Add event</button></div>'
         '</div>'
     )
     return (
@@ -794,11 +786,11 @@ def _calendar(
         '<div class="hdo-calendar-date-group">'
         '<div class="hdo-selected-date-line hdo-calendar-footer__date-context">'
         '<time data-hdo-context-date></time>'
-        '<span class="hdo-date-state-chip" data-hdo-date-state>Today</span></div>{}</div>'
+        '<span class="hdo-date-state-chip" data-hdo-date-state>Today</span></div>'
         '<div class="hdo-context-actions hdo-calendar-footer__actions">'
         '<button type="button" class="hdo-context-action hdo-calendar-card-action hdo-context-action--primary" data-hdo-primary-action hidden></button>'
         '<button type="button" class="hdo-context-action" data-hdo-most-missed hidden>Most missed</button>'
-        '</div></div></div></footer>'
+        '</div></div>{}</div></div></footer>'
         '<div id="hdo-calendar-tooltip" class="hdo-calendar-tooltip" role="tooltip" hidden>'
         '<h3 data-hdo-tooltip-heading></h3><dl data-hdo-tooltip-rows></dl></div>'
         '<p class="hdo-visually-hidden" role="status" aria-live="polite" data-hdo-calendar-status></p>'
@@ -872,7 +864,6 @@ def render_dashboard(
     facts_revision: int = 0,
     refresh_error: bool = False,
     last_updated_at: str = "",
-    year_scroll_left: float | None = None,
 ) -> str:
     render_config = dict(config)
     if preview:
@@ -880,7 +871,7 @@ def render_dashboard(
     resolved_theme = _resolved_theme(render_config, anki_dark)
     bible = _bible(snapshot, render_config)
     calendar = _calendar(snapshot, render_config, selected_date, facts_revision,
-                         last_updated_at, year_scroll_left)
+                         last_updated_at)
     metrics = _metrics(snapshot, render_config)
     rail = ('<aside class="hdo-insight-rail" aria-label="Study insights" '
             'data-hdo-has-metrics="true" data-hdo-has-bible="false">{}</aside>').format(metrics)
