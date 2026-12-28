@@ -172,7 +172,6 @@ class CorrectedStaticAssetTests(unittest.TestCase):
     def test_empty_footer_offers_an_event_shortcut(self) -> None:
         self.assertIn("data-hdo-add-event", self.html)
         self.assertIn("data-hdo-add-event", self.js)
-        self.assertNotIn("line-clamp", self.css)
 
     def test_refresh_failure_is_one_timestamped_full_width_banner(self) -> None:
         self.assertEqual(

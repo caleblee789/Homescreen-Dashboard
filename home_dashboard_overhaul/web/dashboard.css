@@ -603,8 +603,42 @@
   margin: 0;
   padding: 0;
 }
+#hdo-dashboard .hdo-verse-body { line-height: 1.3333; text-wrap: pretty; }
+#hdo-dashboard .hdo-verse-body.is-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+}
+#hdo-dashboard .hdo-verse-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px 18px;
+  flex-wrap: wrap;
+}
+#hdo-dashboard .hdo-verse-read, #hdo-dashboard .hdo-verse-reader button { color: var(--ui-link); }
+#hdo-dashboard .hdo-verse-read:hover, #hdo-dashboard .hdo-verse-reader button:hover { text-decoration: underline; }
+#hdo-dashboard .hdo-verse-reader {
+  background: var(--ui-reading);
+  color: var(--ui-text-primary);
+  font: inherit;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 16px;
+  width: min(640px, 92vw);
+  max-height: 80vh;
+  padding: 20px 24px;
+  overflow-wrap: anywhere;
+}
+#hdo-dashboard .hdo-verse-reader::backdrop { background: color-mix(in srgb, var(--ui-canvas) 70%, transparent); }
+#hdo-dashboard .hdo-verse-reader button {
+  display: block;
+  margin: 0 0 12px auto;
+  background: var(--ui-reading);
+  padding: 6px 12px;
+}
+#hdo-dashboard .hdo-verse-reader .hdo-verse { margin-bottom: 12px; }
 #hdo-dashboard .hdo-verse-reference { color: var(--ui-text-secondary); }
-#hdo-dashboard .hdo-bible-card:has(.hdo-verse--long) { padding-inline-end: 24%; }
+#hdo-dashboard .hdo-bible-card:has(.hdo-verse--long) { padding-inline-end: clamp(24px, 14%, 108px); }
 #hdo-dashboard .hdo-bible-card:has(.hdo-verse--long)::before {
   content: "";
   position: absolute;

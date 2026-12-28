@@ -1,6 +1,6 @@
 {
   "schema_version": 8,
-  "release": "1.10.2",
+  "release": "1.10.3",
   "contract": "responsive-dashboard-native-settings-2026-12-11",
   "dashboard_order": [
     "study_calendar",
@@ -513,7 +513,7 @@
         "release",
         "archive"
       ],
-      "requirement": "The reproducible 1.10.2 archive passes its allowlist, safe-path, byte-parity, manifest/assets, secret/link, and exact-installed-hash gates."
+      "requirement": "The reproducible 1.10.3 archive passes its allowlist, safe-path, byte-parity, manifest/assets, secret/link, and exact-installed-hash gates."
     },
     {
       "id": "ISOLATION",

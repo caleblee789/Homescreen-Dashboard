@@ -3,7 +3,7 @@
 A study calendar, progress tracker, and statistics dashboard for Anki's home
 screen.
 
-**Version 1.10.2** · **Anki Desktop 26.8+**
+**Version 1.10.3** · **Anki Desktop 26.8+**
 
 ## Features
 

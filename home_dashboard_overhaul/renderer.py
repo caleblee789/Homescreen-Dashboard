@@ -832,9 +832,13 @@ def _bible(snapshot: DashboardSnapshot, config: Mapping[str, Any]) -> str:
         if plain else '<p class="hdo-verse-empty">No verse selected. '
         '<button type="button" data-hdo-command="bible-library">Open library</button></p>'
     )
+    if plain:
+        content += '<div class="hdo-verse-footer">'
     if plain and snapshot.verse.reference_html:
         reference = re.sub(r"\s+\(([A-Z0-9]{2,8})\)$", r" · \1", snapshot.verse.reference_html)
         content += f'<footer class="hdo-verse-reference">{reference}</footer>'
+    if plain:
+        content += '<button type="button" class="hdo-verse-read" aria-haspopup="dialog" hidden>Read full verse</button></div>'
     return (
         '<section class="hdo-card hdo-dashboard-panel hdo-bible-card" data-hdo-primitive="bible-verse-card" '
         f'aria-labelledby="hdo-bible-title"><h2 id="hdo-bible-title" class="hdo-eyebrow">{title}</h2>'

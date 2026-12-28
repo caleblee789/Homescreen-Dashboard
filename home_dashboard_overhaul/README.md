@@ -1,4 +1,4 @@
-# Home Screen Dashboard 1.10.2
+# Home Screen Dashboard 1.10.3
 
 Home Screen Dashboard adds a calendar, study progress, local events, and a
 verse library to Anki Desktop 26.8+. It leaves Anki’s deck list in place.
@@ -39,7 +39,7 @@ window and deck browser intact. External calendar sources remain deferred.
 ## Install
 
 Choose **Tools → Add-ons → Install from file**, select
-`dist/home-dashboard-overhaul-1.10.2.ankiaddon`, and restart Anki. Keep a
+`dist/home-dashboard-overhaul-1.10.3.ankiaddon`, and restart Anki. Keep a
 single copy of the add-on. Disable any conflicting legacy source add-ons
 named on the dashboard to activate it.
 

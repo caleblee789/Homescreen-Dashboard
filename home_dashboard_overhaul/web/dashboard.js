@@ -514,6 +514,65 @@
     return { retry: start, clear: clearTimers };
   }
 
+  function fitVerse(root) {
+    var verse = root.querySelector(".hdo-verse");
+    if (!verse) return;
+    var body = verse.querySelector(".hdo-verse-body");
+    var button = root.querySelector(".hdo-verse-read");
+    var style = getComputedStyle(verse);
+    var scale = parseFloat(style.getPropertyValue("--hdo-scale")) || 1;
+    var preferred = parseFloat(style.getPropertyValue("--hdo-verse-size"));
+    var minimum = Math.min(16, preferred);
+    var lastWidth = 0;
+
+    function measure() {
+      if (!verse.isConnected || !verse.clientWidth) return;
+      lastWidth = verse.clientWidth;
+      // Measure the actual line breaks, including font, emphasis and explicit breaks.
+      function fits(size) {
+        verse.style.fontSize = (size * scale) + "px";
+        return body.offsetHeight <= Math.ceil(110 * scale);
+      }
+      body.classList.remove("is-preview");
+      var low = minimum, high = preferred;
+      if (!fits(preferred)) {
+        while (low < high) {
+          var mid = Math.ceil((low + high) / 2);
+          if (fits(mid)) low = mid;
+          else high = mid - 1;
+        }
+        body.classList.toggle("is-preview", !fits(low));
+      }
+      button.hidden = !body.classList.contains("is-preview");
+    }
+
+    button.addEventListener("click", function () {
+      var dialog = document.createElement("dialog");
+      dialog.className = "hdo-verse-reader";
+      dialog.setAttribute("aria-label", "Full verse");
+      var close = document.createElement("button");
+      close.type = "button";
+      close.textContent = "Close";
+      close.addEventListener("click", function () { dialog.close(); });
+      var text = verse.cloneNode(true);
+      text.firstElementChild.classList.remove("is-preview");
+      text.style.removeProperty("font-size");
+      dialog.append(close, text);
+      var reference = root.querySelector(".hdo-verse-reference");
+      if (reference) dialog.appendChild(reference.cloneNode(true));
+      dialog.addEventListener("close", function () { dialog.remove(); });
+      root.appendChild(dialog);
+      dialog.showModal();
+    });
+    measure();
+    document.fonts.ready.then(measure);
+    var observer = new ResizeObserver(function () {
+      if (verse.clientWidth !== lastWidth) measure();
+    });
+    observer.observe(verse);
+    return observer;
+  }
+
   function mountDashboard(root) {
     if (!root || root.dataset.hdoMounted === "true") return null;
     root.dataset.hdoMounted = "true";
@@ -522,8 +581,10 @@
     var locale = document.documentElement.lang || undefined;
     try { formats(locale); } catch (_error) { locale = undefined; }
     var loadingState = mountLoadingState(root);
+    var verseObserver = fitVerse(root);
     function detach() {
       if (loadingState) loadingState.clear();
+      if (verseObserver) verseObserver.disconnect();
       document.removeEventListener("scroll", hideTooltip, true);
       global.removeEventListener("resize", hideTooltip);
       if (activeState === state) activeState = null;

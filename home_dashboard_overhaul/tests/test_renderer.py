@@ -346,6 +346,7 @@ class RendererTests(unittest.TestCase):
             "1,517 days",
             "1,082,640",
             "continues through every season of patient study and service.",
+            "Read full verse",
             "Lamentations 3:22–23",
         ):
             self.assertIn(expected, html)

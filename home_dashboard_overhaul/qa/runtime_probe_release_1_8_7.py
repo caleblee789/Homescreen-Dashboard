@@ -1,10 +1,10 @@
-"""Fail-closed native production and Settings probe for release 1.10.2.
+"""Fail-closed native production and Settings probe for release 1.10.3.
 
 The disposable helper add-on installs this module as ``__init__.py`` and the
 retained 1.8.4 production harness as ``_probe_base.py``.  The retained harness
 supplies exact-package identity, scheduler-limit, Deck Browser mounting, and
 native capture plumbing.  This module replaces its release matrix and
-assertions with the canonical corrected 1.10.2 production and Settings contract.
+assertions with the canonical corrected 1.10.3 production and Settings contract.
 """
 
 from __future__ import annotations

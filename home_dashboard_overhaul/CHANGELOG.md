@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.3 — 2026-12-28
+
+- Fit long verses to the dashboard width and provide a full reading view when the passage still exceeds five lines.
+
 ## 1.10.2 — 2026-12-28
 
 - Make the current streak larger and bolder. Emphasize Today beside the selected date and make the card browser actions more compact.
