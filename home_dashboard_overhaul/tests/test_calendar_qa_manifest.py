@@ -38,7 +38,7 @@ class CanonicalUiReleaseQaContractTests(unittest.TestCase):
 
     def test_manifest_is_the_authoritative_1_8_7_schema_eight_contract(self) -> None:
         self.assertEqual(self.manifest["schema_version"], 8)
-        self.assertEqual(self.manifest["release"], "1.10.1")
+        self.assertEqual(self.manifest["release"], "1.10.2")
         self.assertEqual(
             self.manifest["contract"],
             "responsive-dashboard-native-settings-2026-12-11",

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.2 — 2026-12-28
+
+- Make the current streak larger and bolder. Emphasize Today beside the selected date and make the card browser actions more compact.
+- Show the event date above its name with a separate countdown and Edit event link.
+
 ## 1.10.1 — 2026-12-28
 
 - Fit the entire year without internal scrolling and separate event details from the selected day’s study actions.

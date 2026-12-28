@@ -187,20 +187,20 @@
 #hdo-dashboard .hdo-bible-card h2::before { --icon: url("book.svg"); --size: 16px; }
 #hdo-dashboard .hdo-current-streak {
   color: var(--ui-streak);
-  font-size: calc(18px * var(--hdo-scale));
-  font-weight: 650;
+  font-size: calc(22px * var(--hdo-scale));
+  font-weight: 760;
   line-height: 1.35;
   border-left: 1px solid var(--ui-divider);
   gap: 8px;
   padding-left: 14px;
-  letter-spacing: -.35px;
+  letter-spacing: -.55px;
   flex-wrap: wrap;
 }
 #hdo-dashboard .hdo-streak-label {
-  font-size: var(--hdo-font-label);
-  font-weight: 500;
+  font-size: calc(14px * var(--hdo-scale));
+  font-weight: 630;
   letter-spacing: 0;
-  color: var(--ui-text-secondary);
+  color: var(--ui-text-primary);
 }
 #hdo-dashboard .hdo-refresh-status { font-size: var(--hdo-font-support); color: var(--ui-text-secondary); }
 #hdo-dashboard .hdo-header-controls { gap: 12px; margin-left: auto; }
@@ -386,59 +386,80 @@
 #hdo-dashboard .hdo-legend-event-marker { margin-inline: 1px 2px; }
 #hdo-dashboard .hdo-calendar-context {
   display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
-  gap: 20px;
-  padding-top: 12px;
+  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-top: 16px;
   border-top: 1px solid var(--ui-divider);
+  overflow-wrap: anywhere;
 }
-#hdo-dashboard .hdo-calendar-date-group { display: grid; gap: 10px; min-width: 0; }
-#hdo-dashboard .hdo-selected-date-line {
-  font-weight: 600;
-  font-size: var(--hdo-font-title);
-  line-height: 1.467;
-  letter-spacing: -.25px;
-  gap: 8px;
+#hdo-dashboard .hdo-calendar-date-group {
+  display: grid;
+  gap: 10px;
+  padding-right: 23px;
+  min-width: 0;
+}
+#hdo-dashboard .hdo-selected-date-line, #hdo-dashboard .hdo-event-heading {
+  display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: calc(19px * var(--hdo-scale));
+  line-height: 1.32;
+  font-weight: 640;
+  letter-spacing: -.45px;
 }
 #hdo-dashboard .hdo-date-state-chip {
-  font-size: var(--hdo-font-support);
-  border-radius: 5px;
-  background: var(--ui-accent-soft);
-  color: var(--ui-link);
-  padding: 2px 8px;
+  font-size: var(--hdo-font-label);
   font-weight: 500;
+  color: var(--ui-text-secondary);
   letter-spacing: 0;
 }
-#hdo-dashboard .hdo-context-actions { gap: 8px; flex: none; flex-wrap: wrap; }
+#hdo-dashboard .hdo-date-state-chip::before {
+  content: "·";
+  margin-right: 10px;
+  color: var(--ui-text-secondary);
+}
+#hdo-dashboard .hdo-date-state-chip.is-today {
+  font-size: calc(17px * var(--hdo-scale));
+  font-weight: 670;
+  letter-spacing: -.3px;
+  color: var(--ui-link);
+}
+#hdo-dashboard .hdo-context-actions { gap: 9px; min-height: 42px; flex-wrap: wrap; }
 #hdo-dashboard :is(.hdo-context-action, .hdo-loading-actions button, .hdo-data-warning button, .hdo-recovery-card button) {
   gap: 8px;
   padding: 6px 12px;
   color: var(--ui-text-primary);
   background: var(--ui-control-background);
 }
-#hdo-dashboard .hdo-context-actions .hdo-context-action {
-  min-height: 32px;
-  padding: 6px 14px;
-  font-size: var(--hdo-font-body);
-  border-radius: 9px;
-}
-#hdo-dashboard .hdo-context-action.hdo-context-action--primary {
-  color: var(--ui-link);
-  border-color: transparent;
-  background: var(--ui-accent-soft);
-}
-
 #hdo-dashboard :is(.hdo-context-action, .hdo-settings, .hdo-loading-actions button, .hdo-data-warning button, .hdo-recovery-card button):hover {
   border-color: var(--ui-accent);
   color: var(--ui-link);
 }
+#hdo-dashboard .hdo-context-actions .hdo-context-action {
+  min-height: 34px;
+  max-width: 100%;
+  padding: 6px 12px;
+  font-size: calc(12.5px * var(--hdo-scale));
+  font-weight: 590;
+  letter-spacing: -.05px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--ui-control-border), var(--ui-link) 32%);
+  box-shadow: 0 2px 4px color-mix(in srgb, var(--ui-canvas) 18%, transparent), inset 0 1px color-mix(in srgb, var(--ui-text-primary) 5%, transparent);
+}
+#hdo-dashboard .hdo-context-actions .hdo-context-action--primary {
+  background: var(--ui-link);
+  color: var(--ui-canvas);
+  border-color: var(--ui-link);
+}
+#hdo-dashboard .hdo-context-actions button:hover { filter: brightness(1.08); }
+#hdo-dashboard .hdo-context-actions button:active { filter: brightness(.92); }
 #hdo-dashboard .hdo-event-sections {
   min-width: 0;
   border-left: 1px solid var(--ui-divider);
-  padding-left: 22px;
+  padding-left: 23px;
 }
-#hdo-dashboard .hdo-event-empty, #hdo-dashboard .hdo-event-row {
+#hdo-dashboard .hdo-event-empty, #hdo-dashboard .hdo-event-details {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -454,50 +475,57 @@
   overflow-wrap: anywhere;
 }
 #hdo-dashboard :is(.hdo-event-sections, .hdo-verse-empty) button:hover { text-decoration: underline; }
-#hdo-dashboard .hdo-event-rows { display: grid; gap: 12px; }
-#hdo-dashboard .hdo-event-copy { display: grid; gap: 3px; min-width: 0; }
-#hdo-dashboard .hdo-context-label {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  font-size: var(--hdo-font-support);
-  letter-spacing: .75px;
-  text-transform: uppercase;
-  font-weight: 650;
-  color: var(--status-event-text);
+#hdo-dashboard .hdo-event-rows { display: grid; gap: 14px; }
+#hdo-dashboard .hdo-event-heading { justify-content: space-between; }
+#hdo-dashboard .hdo-event-sections .hdo-event-edit {
+  font-size: calc(13.5px * var(--hdo-scale));
+  line-height: 1.4;
+  padding: 3px 0;
+}
+#hdo-dashboard .hdo-event-details { margin-top: 10px; }
+#hdo-dashboard .hdo-event-copy { display: grid; gap: 2px; min-width: 0; }
+#hdo-dashboard .hdo-event-meta {
+  font-size: calc(16px * var(--hdo-scale));
+  font-weight: 580;
+  line-height: 1.375;
+  letter-spacing: -.22px;
+}
+#hdo-dashboard .hdo-event-sections .hdo-event-title {
+  justify-self: start;
+  text-align: left;
+  color: var(--ui-text-secondary);
+  font-size: calc(13.5px * var(--hdo-scale));
+  font-weight: 450;
+  line-height: 1.4;
 }
 #hdo-dashboard .hdo-event-countdown {
-  font-weight: 550;
-  letter-spacing: 0;
-  text-transform: none;
-  background: color-mix(in srgb, currentColor 11%, transparent);
-  padding: 1px 7px;
-  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-left: 1px solid var(--ui-divider);
+  padding-left: 16px;
+  font-weight: 480;
+  font-size: var(--hdo-font-label);
+  line-height: 1.23;
+  color: var(--ui-text-secondary);
+  max-width: 48%;
 }
-#hdo-dashboard .hdo-event-meta { font-size: var(--hdo-font-body); color: var(--ui-text-secondary); }
-#hdo-dashboard .hdo-event-sections .hdo-event-title {
-  text-align: left;
-  color: var(--ui-text-primary);
-  font-size: var(--hdo-font-title);
-  line-height: 1.35;
+#hdo-dashboard .hdo-event-days {
+  font-size: calc(29px * var(--hdo-scale));
+  font-weight: 600;
+  color: var(--status-event-text);
+  letter-spacing: -1px;
 }
-#hdo-dashboard .hdo-event-sections :is(.hdo-event-edit, [data-hdo-add-event]) {
-  flex: none;
-  padding: 6px 12px;
-  border: 1px solid var(--ui-control-border);
-  min-height: 32px;
-  color: var(--ui-text-primary);
-}
-#hdo-dashboard .hdo-event-sections :is(.hdo-event-edit, [data-hdo-add-event]):hover {
-  border-color: var(--ui-accent);
-  color: var(--ui-link);
-  text-decoration: none;
-}
+#hdo-dashboard .hdo-event-days + span { width: 2.5em; }
 #hdo-dashboard .hdo-event-more { justify-self: start; }
-@container hdo-calendar (width < 540px) {
+@container hdo-calendar (width < 640px) {
   #hdo-dashboard .hdo-calendar-context { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  #hdo-dashboard .hdo-calendar-date-group { padding-right: 0; }
   #hdo-dashboard .hdo-event-sections { width: 100%; border-left: 0; padding: 12px 0 0; border-top: 1px solid var(--ui-divider); }
+}
+@container hdo-calendar (width < 320px) {
+  #hdo-dashboard .hdo-event-details { flex-wrap: wrap; }
+  #hdo-dashboard .hdo-event-countdown { padding: 0; border: 0; max-width: 100%; }
 }
 
 /* Keep the tooltip outside the panels so a backdrop-filter cannot offset it. */

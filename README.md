@@ -3,7 +3,7 @@
 A study calendar, progress tracker, and statistics dashboard for Anki's home
 screen.
 
-**Version 1.10.1** · **Anki Desktop 26.8+**
+**Version 1.10.2** · **Anki Desktop 26.8+**
 
 ## Features
 
@@ -17,11 +17,11 @@ screen.
 
 These examples use sample study data. Open an image to see it at full size.
 
-[![Year calendar, progress ring, weekly and lifetime metrics, and verse of the day](docs/images/1.10.1/year.png)](docs/images/1.10.1/year.png)
+[![Year calendar, progress ring, weekly and lifetime metrics, and verse of the day](docs/images/1.10.2/year.png)](docs/images/1.10.2/year.png)
 
 | Month view | Appearance settings |
 | --- | --- |
-| [![Month calendar and study progress](docs/images/1.10.1/month.png)](docs/images/1.10.1/month.png) | [![Theme picker, calendar colors, and text size](docs/images/1.10.0/appearance.png)](docs/images/1.10.0/appearance.png) |
+| [![Month calendar and study progress](docs/images/1.10.2/month.png)](docs/images/1.10.2/month.png) | [![Theme picker, calendar colors, and text size](docs/images/1.10.0/appearance.png)](docs/images/1.10.0/appearance.png) |
 
 ## Installation
 

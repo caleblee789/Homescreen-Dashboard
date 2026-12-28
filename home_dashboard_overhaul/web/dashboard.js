@@ -139,6 +139,7 @@
       formatsByLocale.set(locale, {
         number: new Intl.NumberFormat(lang),
         full: date({ weekday: "short", year: "numeric", month: "short", day: "numeric" }),
+        event: date({ weekday: "long", month: "short", day: "numeric", year: "numeric" }),
         selected: date({ weekday: "long", month: "short", day: "numeric" }),
         weekday: date({ weekday: "short" }),
         month: date({ month: "short" }),
@@ -166,12 +167,8 @@
     var parsed = dateValue(value);
     var reference = dateValue(referenceValue);
     if (!parsed) return "";
-    return new Intl.DateTimeFormat(locale || undefined, {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: reference && reference.getFullYear() === parsed.getFullYear() ? undefined : "numeric"
-    }).format(parsed);
+    var sameYear = reference && reference.getFullYear() === parsed.getFullYear();
+    return (sameYear ? formats(locale).selected : formats(locale).event).format(parsed);
   }
 
   function formatCompactEventDate(value, referenceValue, locale) {
@@ -743,7 +740,6 @@
     }
 
     function renderEventRows(target, items, relationship, todayIso) {
-      target.replaceChildren();
       items.slice(0, 2).forEach(function (item, index) {
         var row = document.createElement("div");
         row.className = "hdo-event-row";
@@ -759,32 +755,47 @@
         var context = document.createElement("span");
         context.className = "hdo-context-label";
         context.textContent = relationship === "Next event" ? (index ? "Same day" : relationship) : "Selected event";
-        copy.appendChild(context);
+        heading.appendChild(context);
         link.appendChild(document.createTextNode(item.name));
         link.title = relationship + ": " + item.name;
         var meta = document.createElement("span");
         meta.className = "hdo-event-meta";
         var countdown = eventCountdown(item.date, todayIso, locale);
         meta.textContent = formatEventDate(item.date, todayIso, locale);
-        if (countdown) {
-          var distance = document.createElement("span");
-          distance.className = "hdo-event-countdown";
-          distance.textContent = countdown.charAt(0).toUpperCase() + countdown.slice(1);
-          context.appendChild(distance);
-        }
-        heading.appendChild(link);
         var edit = document.createElement("button");
         edit.type = "button";
         edit.className = "hdo-event-edit";
         edit.dataset.hdoEditEvent = "";
         edit.dataset.eventId = String(item.id || "");
         edit.dataset.eventDate = item.date;
-        edit.textContent = "Edit";
+        edit.textContent = "Edit event";
         edit.setAttribute("aria-label", "Edit event: " + item.name);
-        copy.appendChild(heading);
+        heading.appendChild(edit);
+        row.appendChild(heading);
+        var details = document.createElement("div");
+        details.className = "hdo-event-details";
         copy.appendChild(meta);
-        row.appendChild(copy);
-        row.appendChild(edit);
+        copy.appendChild(link);
+        details.appendChild(copy);
+        var eventDay = dateValue(item.date);
+        var today = dateValue(todayIso);
+        if (eventDay && today) {
+          var days = dayDifference(eventDay, today);
+          var distance = document.createElement("span");
+          distance.className = "hdo-event-countdown";
+          if (days > 0) {
+            var count = document.createElement("span");
+            count.className = "hdo-event-days";
+            count.textContent = formatNumber(days, locale);
+            var unit = document.createElement("span");
+            unit.textContent = days === 1 ? "day left" : "days left";
+            distance.append(count, unit);
+          } else {
+            distance.textContent = days === 0 ? "Today" : eventCountdown(item.date, todayIso, locale);
+          }
+          details.appendChild(distance);
+        }
+        row.appendChild(details);
         target.appendChild(row);
       });
       if (items.length > 2) {
@@ -842,18 +853,18 @@
       var capabilities = getSelectedDateCapabilities(day, String(state.payload.scheduling_date || ""));
       if (primaryAction) {
         if (capabilities.primary === "reviewed") {
-          primaryAction.textContent = "Reviewed cards";
+          primaryAction.textContent = "View reviewed cards";
           primaryAction.setAttribute("aria-label", "View reviewed cards");
         }
         if (capabilities.primary === "due") {
-          primaryAction.textContent = "Due cards";
+          primaryAction.textContent = "View due cards";
           primaryAction.setAttribute("aria-label", "View due cards");
         }
         primaryAction.dataset.action = capabilities.primary;
         setButtonHidden(primaryAction, !capabilities.primaryEnabled);
         primaryAction.disabled = false;
         primaryAction.title = capabilities.primaryEnabled
-          ? "Open " + primaryAction.textContent.toLowerCase()
+          ? primaryAction.textContent
           : "";
       }
       if (mostMissed) {

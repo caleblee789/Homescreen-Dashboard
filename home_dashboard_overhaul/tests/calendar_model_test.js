@@ -94,7 +94,7 @@ assert.deepStrictEqual(model.getContextEvent([], "2026-08-17", "2026-08-17"), {
   upcoming: null
 });
 assert.strictEqual(model.formatSelectedDate("2026-08-22", "en-US"), "Saturday, Aug 22");
-assert.strictEqual(model.formatEventDate("2026-08-28", "2026-08-22", "en-US"), "Fri, Aug 28");
+assert.strictEqual(model.formatEventDate("2026-08-28", "2026-08-22", "en-US"), "Friday, Aug 28");
 assert.strictEqual(model.formatCompactEventDate("2026-08-28", "2026-08-22", "en-US"), "Aug 28");
 assert.strictEqual(model.eventCountdown("2026-08-28", "2026-08-22", "en-US"), "in 6 days");
 assert.strictEqual(model.eventCountdownCompact("2026-08-28", "2026-08-22", "en-US"), "6d");

@@ -789,7 +789,7 @@ def _calendar(
         '<span class="hdo-date-state-chip" data-hdo-date-state>Today</span></div>'
         '<div class="hdo-context-actions hdo-calendar-footer__actions">'
         '<button type="button" class="hdo-context-action hdo-calendar-card-action hdo-context-action--primary" data-hdo-primary-action hidden></button>'
-        '<button type="button" class="hdo-context-action" data-hdo-most-missed hidden>Most missed</button>'
+        '<button type="button" class="hdo-context-action" data-hdo-most-missed hidden>View most missed</button>'
         '</div></div>{}</div></div></footer>'
         '<div id="hdo-calendar-tooltip" class="hdo-calendar-tooltip" role="tooltip" hidden>'
         '<h3 data-hdo-tooltip-heading></h3><dl data-hdo-tooltip-rows></dl></div>'
